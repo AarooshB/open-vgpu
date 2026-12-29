@@ -1,12 +1,16 @@
 """SQLite is the single host allocation authority, shared by local and connected paths."""
 from __future__ import annotations
 
+import errno
 import json
 import os
 import sqlite3
+import stat
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from .crypto import ensure_secure_dir
 from .errors import Error
 from .model import canonical
 
@@ -61,28 +65,92 @@ CREATE TABLE IF NOT EXISTS platform_claims(
 class Store:
     def __init__(self, path: str | Path):
         self.fence = None
-        self.path = str(Path(path).expanduser().resolve())
-        parent = Path(self.path).parent
-        parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        expanded = Path(os.path.abspath(os.path.expanduser(str(path))))
+        if expanded.is_symlink() or expanded.parent.is_symlink():
+            raise Error("insecure_store_path", f"refusing symlinked SQLite store path {expanded}", 503)
+        resolved_parent = expanded.parent.resolve()
+        ensure_secure_dir(resolved_parent, mode=0o700, error_code="insecure_store_path")
+        target = resolved_parent / expanded.name
+        if target.is_symlink():
+            raise Error("insecure_store_path", f"refusing symlinked SQLite store file {target}", 503)
+        self.db_path = target
+        self.path = str(target)
+        self._precreate_and_harden_files()
         # A second process cannot observe partially initialized schema.
-        with self.connection() as db:
-            db.execute("PRAGMA journal_mode=WAL")
-            db.executescript(SCHEMA)
-            version = db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0]
-            if version not in {"1", "2", "3", "4", "5"}:
-                raise Error("schema_version", f"unsupported state schema {version}", 503)
-        os.chmod(self.path, 0o600)
+        for attempt in range(25):
+            try:
+                with self.connection() as db:
+                    mode_row = db.execute("PRAGMA journal_mode").fetchone()
+                    if not mode_row or str(mode_row[0]).lower() != "wal":
+                        db.execute("PRAGMA journal_mode=WAL")
+                    db.executescript(SCHEMA)
+                    version = db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0]
+                    if version not in {"1", "2", "3", "4", "5"}:
+                        raise Error("schema_version", f"unsupported state schema {version}", 503)
+                break
+            except sqlite3.OperationalError as exc:
+                msg = str(exc).lower()
+                if attempt < 24 and any(tok in msg for tok in ("locked", "busy", "protocol")):
+                    time.sleep(0.005 * (attempt + 1))
+                    continue
+                raise
+        self._harden_existing_files()
+
+    def _precreate_and_harden_files(self) -> None:
+        if self.db_path.is_symlink() or self.db_path.parent.is_symlink():
+            raise Error("insecure_store_path", f"refusing symlinked SQLite store path {self.path}", 503)
+        self._harden_existing_files()
+        flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(self.path, flags, 0o600)
+        except FileExistsError:
+            self._harden_existing_files()
+            return
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise Error("insecure_store_path", f"refusing symlinked SQLite store file {self.path}", 503) from None
+            raise
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise Error("insecure_store_path", f"SQLite store {self.path} must be a regular file", 503)
+            os.fchmod(fd, 0o600)
+        finally:
+            os.close(fd)
+        self._harden_existing_files()
+
+    def _harden_existing_files(self) -> None:
+        # Never open+close an already-open SQLite inode here because POSIX fcntl
+        # drops all process record locks on an inode when any fd to it closes.
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            candidate = Path(self.path + suffix)
+            try:
+                st = os.lstat(candidate)
+            except FileNotFoundError:
+                continue
+            if stat.S_ISLNK(st.st_mode):
+                raise Error("insecure_store_path", f"refusing symlinked SQLite file {candidate}", 503)
+            if not stat.S_ISREG(st.st_mode):
+                raise Error("insecure_store_path", f"SQLite file {candidate} must be a regular file", 503)
+            if (st.st_mode & 0o777) != 0o600:
+                try:
+                    os.chmod(candidate, 0o600)
+                except FileNotFoundError:
+                    continue
 
     @contextmanager
     def connection(self):
+        self._harden_existing_files()
         db = sqlite3.connect(self.path, timeout=30, isolation_level=None)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA busy_timeout=30000")
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA synchronous=FULL")
         try:
+            self._harden_existing_files()
             yield db
         finally:
+            self._harden_existing_files()
             db.close()
 
     @contextmanager
@@ -93,7 +161,7 @@ class Store:
                 last = float(db.execute("SELECT value FROM meta WHERE key='last_wall_time'").fetchone()[0])
                 # Regressed clocks must not revive expired authorization or leases.
                 if now + 1 < last:
-                    raise Error("clock_regression", "host clock moved backwards; admissions are held", 503)
+                    raise Error("clock_regression", "host clock moved backwards, admissions are held", 503)
                 db.execute("UPDATE meta SET value=? WHERE key='last_wall_time'", (str(max(now, last)),))
                 if self.fence is not None:
                     self.fence.verify(db)
