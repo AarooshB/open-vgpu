@@ -293,7 +293,29 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 16; i++) pthread_create(&t[i], NULL, worker, NULL);
         for (int i = 0; i < 16; i++) pthread_join(t[i], NULL);
         printf("%d\n", thread_admitted * 8);
-        return thread_admitted * 8 > 1024;
+        return thread_admitted * 8 != 1024;     /* not over the cap, and nothing refused that fits */
+    }
+    if (!strcmp(argv[1], "churn")) {             /* workers allocate and free near the cap, and some are killed */
+        struct { P held; } *all = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+        int *over = (int *)(all + 1);
+        pid_t w[16];
+        for (int i = 0; i < 16; i++)
+            if (!(w[i] = fork())) {
+                for (unsigned k = i;; k++) {
+                    size_t n = (64 + k * 37 % 5 * 64) * MIB;
+                    if (alloc(&p, n)) continue;
+                    if (i >= 4) {                /* counted inside the charge, and only by workers nobody kills */
+                        if (__atomic_add_fetch(&all->held, n, __ATOMIC_SEQ_CST) > 1024 * MIB) *over = 1;
+                        __atomic_sub_fetch(&all->held, n, __ATOMIC_SEQ_CST);
+                    }
+                    F("cuMemFree_v2", P)(p);
+                }
+            }
+        usleep(100000);
+        for (int i = 0; i < 16; i++) { kill(w[i], SIGKILL); usleep(2000); }
+        while (wait(NULL) > 0) {}
+        if (*over) fprintf(stderr, "over the cap\n");
+        return *over || !fits(1024 * MIB);
     }
     if (!strcmp(argv[1], "fork")) {              /* 16 forked workers race for 64 MiB steps */
         pthread_barrier_t *b = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
@@ -312,7 +334,7 @@ int main(int argc, char **argv) {
             }
         while (wait(NULL) > 0) {}
         printf("%d\n", *admitted * 64);
-        return *admitted * 64 > 1024;
+        return *admitted * 64 != 1024;
     }
     return 2;
 }
@@ -364,11 +386,11 @@ class TestShimAccounting(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_shared_cap_holds_across_threads_and_forked_workers(self) -> None:
-        for case in ("threads", "fork"):
+        for case in ("threads", "fork", "churn"):
             for _ in range(30):
                 with self.subTest(case=case), tempfile.TemporaryDirectory() as td:
                     result = self.run_case(case, VGPU_SHARED=str(Path(td) / "cap"))
-                    self.assertEqual(result.returncode, 0, f"{case}: admitted {result.stdout.strip()} MiB")
+                    self.assertEqual(result.returncode, 0, f"{case}: admitted {result.stdout.strip()} MiB {result.stderr}")
 
 
 if __name__ == "__main__":
