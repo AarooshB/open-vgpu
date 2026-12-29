@@ -159,12 +159,13 @@ static int check_unreaped(void) {
     return result;
 }
 
-/* The worker is dead and an unrelated live process now has its PID. */
-static int check_pid_reuse(void) {
+/* The worker is dead and a live process now has its slot. Either an unrelated process was given its PID, or
+ * one with a shim that does not write the tag took the slot over. Only the second still holds the memory. */
+static int check_new_owner(int same_pid) {
     void *nvml = dlopen("libnvidia-ml.so.1", RTLD_NOW);
     pid_t worker_pid = holder();
     if (!nvml || worker_pid < 0) return 2;
-    struct { int pid; unsigned start; P used[16]; } *slot;   /* the ledger's slots follow a 16-byte header */
+    struct { int pid; unsigned tag; P used[16]; } *slot;   /* the ledger's slots follow a 16-byte header */
     int fd = open(getenv("VGPU_SHARED"), O_RDWR);
     char *base = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (base == MAP_FAILED) return 2;
@@ -176,9 +177,10 @@ static int check_pid_reuse(void) {
     pid_t other = fork();
     if (!other) for (;;) pause();
     slot->pid = other;
-    int result = check_report(nvml, 0);
-    if (!fits(1024 * MIB)) {
-        fprintf(stderr, "a full-cap allocation was refused\n");
+    if (same_pid) slot->tag = (slot->tag & ~(0x3ffu << 20)) | (other & 0x3ff) << 20;
+    int result = check_report(nvml, same_pid ? 0 : 768 * MIB);
+    if (fits(1024 * MIB) != same_pid) {
+        fprintf(stderr, "a full-cap allocation was %s\n", same_pid ? "refused" : "allowed");
         result = 1;
     }
     kill(other, SIGKILL);
@@ -250,7 +252,8 @@ int main(int argc, char **argv) {
     P p, h;
     if (!strcmp(argv[1], "sigkill")) return check_after_sigkill();
     if (!strcmp(argv[1], "unreaped")) return check_unreaped();
-    if (!strcmp(argv[1], "pid-reuse")) return check_pid_reuse();
+    if (!strcmp(argv[1], "pid-reuse")) return check_new_owner(1);
+    if (!strcmp(argv[1], "old-shim")) return check_new_owner(0);
     if (!strcmp(argv[1], "other-namespace")) return check_other_pid_namespace();
     if (!strcmp(argv[1], "live-owner")) return check_live_owner();
     if (!strcmp(argv[1], "reset")) {             /* the reset frees cuMemAlloc memory, not VMM handles */
@@ -355,7 +358,7 @@ class TestShimAccounting(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_shared_cap_drops_only_owners_that_are_gone(self) -> None:
-        for case in ("unreaped", "pid-reuse", "live-owner", "other-namespace"):
+        for case in ("unreaped", "pid-reuse", "old-shim", "live-owner", "other-namespace"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as td:
                 result = self.run_case(case, VGPU_SHARED=str(Path(td) / "cap"))
                 self.assertEqual(result.returncode, 0, result.stderr)

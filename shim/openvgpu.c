@@ -200,9 +200,13 @@ static inline void sub_u64_atomic_clamp(uint64_t *target, uint64_t n) {
     }
 }
 
-/* start tells a live owner from an unrelated process that was given its PID later. It is 0 when unknown,
- * which is also what shims that predate the field leave there. */
-struct shslot { int pid; uint32_t start; uint64_t used[MAXDEV]; };
+/* tag tells a live owner from an unrelated process that was given its PID later. It holds the low bits of
+ * the owner's start time, and of its PID: shims that predate the field take over a slot without writing it,
+ * and a tag for another PID says nothing about them. */
+#define TAG_KNOWN 0x80000000u
+#define TAG_PID(pid) (((uint32_t)(pid) & 0x3ffu) << 20)
+#define TAG_START(start) ((uint32_t)(start) & 0xfffffu)
+struct shslot { int pid; uint32_t tag; uint64_t used[MAXDEV]; };
 struct shreg { uint32_t magic, nslot; uint64_t limit; struct shslot s[NSLOT]; };
 #define SHMAGIC 0x6f766770u
 static struct shreg *shr;
@@ -615,19 +619,20 @@ static int proc_identity(int pid, uint32_t *start, int *exited) {
 #endif
 }
 
-static uint32_t proc_start(int pid) {
+static uint32_t proc_tag(int pid) {
     uint32_t start = 0;
     int exited = 0;
-    return proc_identity(pid, &start, &exited) ? start : 0;
+    return proc_identity(pid, &start, &exited) ? TAG_KNOWN | TAG_PID(pid) | TAG_START(start) : 0;
 }
 
 /* 1 if kill() finds pid, but the process that took the slot is gone: it exited and nobody waited for it,
  * or its PID now belongs to another process. */
-static int owner_gone(int pid, uint32_t start) {
-    uint32_t now = 0;
+static int owner_gone(int pid, uint32_t tag) {
+    uint32_t start = 0;
     int exited = 0;
-    if (!proc_identity(pid, &now, &exited)) return 0;
-    return exited || (start && now && now != start);
+    if (!proc_identity(pid, &start, &exited)) return 0;
+    if (exited) return 1;
+    return (tag & TAG_KNOWN) && (tag & TAG_PID(~0)) == TAG_PID(pid) && TAG_START(tag) != TAG_START(start);
 }
 
 /* Every process keeps a lock on one byte of the ledger, the index of its slot. The kernel drops it when the
@@ -782,11 +787,11 @@ static int my_slot(void) {
     for (int i = 0; i < NSLOT && slot < 0; i++)
         if (!alive(LOAD(shr->s[i].pid)) && !slot_held_by_other(i)) slot = i;
     for (int i = 0; i < NSLOT && slot < 0; i++)
-        if (owner_gone(LOAD(shr->s[i].pid), LOAD(shr->s[i].start)) && !slot_held_by_other(i)) slot = i;
+        if (owner_gone(LOAD(shr->s[i].pid), LOAD(shr->s[i].tag)) && !slot_held_by_other(i)) slot = i;
     if (slot >= 0) {
         for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&shr->s[slot].used[d], 0, __ATOMIC_RELEASE);
-        __atomic_store_n(&shr->s[slot].pid, 0, __ATOMIC_RELEASE); /* no reader may pair the old PID with the new start */
-        __atomic_store_n(&shr->s[slot].start, proc_start(me), __ATOMIC_RELEASE);
+        __atomic_store_n(&shr->s[slot].pid, 0, __ATOMIC_RELEASE); /* no reader may pair the old PID with the new tag */
+        __atomic_store_n(&shr->s[slot].tag, proc_tag(me), __ATOMIC_RELEASE);
         __atomic_store_n(&shr->s[slot].pid, me, __ATOMIC_RELEASE);
         slot_lock(slot, F_WRLCK);
     }
@@ -794,8 +799,14 @@ static int my_slot(void) {
     return slot;
 }
 
-/* verify also drops slots whose owner is gone although kill() finds the PID. That reads /proc, so allocations
- * only ask for it before they refuse. */
+/* A held lock settles it with one system call. Without one, verify also looks behind a PID that kill() finds. */
+static int slot_dead(int i, int pid, uint32_t tag, int verify) {
+    if (!verify) return !alive(pid) && !slot_held_by_other(i);
+    return !slot_held_by_other(i) && (!alive(pid) || owner_gone(pid, tag));
+}
+
+/* verify also drops slots whose owner is gone although kill() finds the PID. That can read /proc, so
+ * allocations only ask for it before they refuse. */
 static uint64_t shared_sum(int dev, int reap, int verify) {
     if (dev < 0 || dev >= MAXDEV) dev = 0;
     uint64_t s = 0;
@@ -804,9 +815,8 @@ static uint64_t shared_sum(int dev, int reap, int verify) {
         struct shslot *slot = &shr->s[i];
         int pid = LOAD(slot->pid);
         if (!pid) continue;
-        uint32_t start = LOAD(slot->start);
-        if (i != mine && (!alive(pid) || (verify && owner_gone(pid, start) && LOAD(slot->pid) == pid)) &&
-            !slot_held_by_other(i)) {
+        uint32_t tag = LOAD(slot->tag);
+        if (i != mine && slot_dead(i, pid, tag, verify) && LOAD(slot->pid) == pid) {
             if (reap) {
                 for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&slot->used[d], 0, __ATOMIC_RELEASE);
                 __atomic_store_n(&slot->pid, 0, __ATOMIC_RELEASE);
