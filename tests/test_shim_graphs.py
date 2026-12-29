@@ -103,7 +103,7 @@ int main(void) {
 
     /* An executable graph keeps the memory after its graph is destroyed. */
     CHECK(add(a, 600 * MIB, NULL) == 0);
-    CHECK(instantiate(&e1, a) == 0 && instantiate(&e2, a) == 0);
+    CHECK(instantiate(&e1, a) == 0);
     DESTROY(a);
     CHECK(!fits(600 * MIB));
     /* The driver may reuse the graph's handle: the new graph has its own memory. */
@@ -111,8 +111,6 @@ int main(void) {
     DESTROY(a);
     CHECK(!fits(600 * MIB) && fits(424 * MIB));
     DESTROY_EXEC(e1);
-    CHECK(!fits(600 * MIB));
-    DESTROY_EXEC(e2);
     CHECK(fits(1024 * MIB));
 
     /* Destroying the executable first is fine too. */
@@ -142,9 +140,10 @@ int main(void) {
     CHECK(add(a, 600 * MIB, NULL) == 0);
     CHECK(proc("cuGraphInstantiate", &fn, 11000, 0, NULL) == 0);
     CHECK(((int (*)(void **, void *, void **, char *, size_t))fn)(&e1, a, NULL, NULL, 9) == 0);
+    DESTROY_EXEC(e1);                            /* a graph with allocations has one executable at a time */
     CHECK(proc("cuGraphInstantiate", &fn, 12000, 0, NULL) == 0);
     CHECK(((int (*)(void **, void *, P))fn)(&e2, a, 5) == 0);
-    DESTROY(a); DESTROY_EXEC(e1);
+    DESTROY(a);
     CHECK(!fits(600 * MIB));
     DESTROY_EXEC(e2);
     CHECK(fits(1024 * MIB));
