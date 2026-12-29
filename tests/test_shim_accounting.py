@@ -186,6 +186,43 @@ static int check_pid_reuse(void) {
     return result;
 }
 
+/* Containers can share the ledger but not their PIDs. The owner's PID then means nothing here: it can be
+ * free, another process, or even our own. The owner is alive, so its memory stays charged. */
+static int check_other_pid_namespace(void) {
+    pid_t owner = holder(), dead = fork(), other;
+    if (!dead) _exit(0);
+    waitpid(dead, NULL, 0);
+    usleep(50000);
+    if (!(other = fork())) for (;;) pause();
+    int fd = open(getenv("VGPU_SHARED"), O_RDWR), result = 0;
+    int *slot_pid = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (owner < 0 || slot_pid == MAP_FAILED || slot_pid[4] != owner) return 2;
+    int pids[] = {dead, other, getpid()};
+    for (int i = 0; i < 3; i++) {
+        slot_pid[4] = pids[i];
+        pid_t child = fork();                    /* a process with no slot of its own yet */
+        if (!child) {
+            if (i == 2) slot_pid[4] = getpid();
+            _exit(fits(512 * MIB));
+        }
+        int status;
+        waitpid(child, &status, 0);
+        if (status) {
+            fprintf(stderr, "case %d: the owner's memory was given away\n", i);
+            result = 1;
+        }
+    }
+    kill(owner, SIGKILL);
+    waitpid(owner, NULL, 0);
+    if (!fits(1024 * MIB)) {
+        fprintf(stderr, "the memory did not come back after the owner died\n");
+        result = 1;
+    }
+    kill(other, SIGKILL);
+    waitpid(other, NULL, 0);
+    return result;
+}
+
 /* A live worker keeps its memory charged, also when its main thread has exited. */
 static void *hold_forever(void *arg) { for (;;) pause(); return arg; }
 static int check_live_owner(void) {
@@ -214,6 +251,7 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "sigkill")) return check_after_sigkill();
     if (!strcmp(argv[1], "unreaped")) return check_unreaped();
     if (!strcmp(argv[1], "pid-reuse")) return check_pid_reuse();
+    if (!strcmp(argv[1], "other-namespace")) return check_other_pid_namespace();
     if (!strcmp(argv[1], "live-owner")) return check_live_owner();
     if (!strcmp(argv[1], "reset")) {             /* the reset frees cuMemAlloc memory, not VMM handles */
         alloc(&p, 512 * MIB);
@@ -317,7 +355,7 @@ class TestShimAccounting(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_shared_cap_drops_only_owners_that_are_gone(self) -> None:
-        for case in ("unreaped", "pid-reuse", "live-owner"):
+        for case in ("unreaped", "pid-reuse", "live-owner", "other-namespace"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as td:
                 result = self.run_case(case, VGPU_SHARED=str(Path(td) / "cap"))
                 self.assertEqual(result.returncode, 0, result.stderr)

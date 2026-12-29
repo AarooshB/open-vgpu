@@ -630,6 +630,26 @@ static int owner_gone(int pid, uint32_t start) {
     return exited || (start && now && now != start);
 }
 
+/* Every process keeps a lock on one byte of the ledger, the index of its slot. The kernel drops it when the
+ * process dies, and it also shows across containers that share the file but not their PIDs. */
+static int slot_lock_op(int slot, int cmd, short type) {
+#ifdef F_OFD_SETLK
+    struct flock fl;
+    memset(&fl, 0, sizeof fl);
+    fl.l_type = type;
+    fl.l_whence = SEEK_SET;
+    fl.l_start = slot;
+    fl.l_len = 1;
+    if (fcntl(shr_fd, cmd ? F_OFD_SETLK : F_OFD_GETLK, &fl) != 0) return 0;
+    return cmd || fl.l_type != F_UNLCK;
+#else
+    (void)slot; (void)cmd; (void)type;
+    return 0;
+#endif
+}
+static int slot_held_by_other(int slot) { return slot_lock_op(slot, 0, F_WRLCK); }
+static void slot_lock(int slot, short type) { (void)slot_lock_op(slot, 1, type); }
+
 static int shared_path_ok(const char *path) {
     if (!path || path[0] != '/') return 0;
     const char *p = path;
@@ -758,33 +778,35 @@ static int my_slot(void) {
     if (cur_slot >= 0 && LOAD(shr->s[cur_slot].pid) == me) return cur_slot;
     int slot = -1;
     for (int i = 0; i < NSLOT && slot < 0; i++)
-        if (LOAD(shr->s[i].pid) == me) slot = i;
+        if (LOAD(shr->s[i].pid) == me && !slot_held_by_other(i)) slot = i;
     for (int i = 0; i < NSLOT && slot < 0; i++)
-        if (!alive(LOAD(shr->s[i].pid))) slot = i;
+        if (!alive(LOAD(shr->s[i].pid)) && !slot_held_by_other(i)) slot = i;
     for (int i = 0; i < NSLOT && slot < 0; i++)
-        if (owner_gone(LOAD(shr->s[i].pid), LOAD(shr->s[i].start))) slot = i;
+        if (owner_gone(LOAD(shr->s[i].pid), LOAD(shr->s[i].start)) && !slot_held_by_other(i)) slot = i;
     if (slot >= 0) {
         for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&shr->s[slot].used[d], 0, __ATOMIC_RELEASE);
         __atomic_store_n(&shr->s[slot].pid, 0, __ATOMIC_RELEASE); /* no reader may pair the old PID with the new start */
         __atomic_store_n(&shr->s[slot].start, proc_start(me), __ATOMIC_RELEASE);
         __atomic_store_n(&shr->s[slot].pid, me, __ATOMIC_RELEASE);
+        slot_lock(slot, F_WRLCK);
     }
     __atomic_store_n(&shr_me, slot, __ATOMIC_RELEASE);
     return slot;
 }
 
-/* verify also drops slots whose owner is gone although kill() finds the PID. That reads /proc, so allocations only ask for it before
- * they refuse. */
+/* verify also drops slots whose owner is gone although kill() finds the PID. That reads /proc, so allocations
+ * only ask for it before they refuse. */
 static uint64_t shared_sum(int dev, int reap, int verify) {
     if (dev < 0 || dev >= MAXDEV) dev = 0;
     uint64_t s = 0;
-    int me = getpid();
+    int mine = __atomic_load_n(&shr_me, __ATOMIC_ACQUIRE);
     for (int i = 0; i < NSLOT; i++) {
         struct shslot *slot = &shr->s[i];
         int pid = LOAD(slot->pid);
         if (!pid) continue;
         uint32_t start = LOAD(slot->start);
-        if (pid != me && (!alive(pid) || (verify && owner_gone(pid, start) && LOAD(slot->pid) == pid))) {
+        if (i != mine && (!alive(pid) || (verify && owner_gone(pid, start) && LOAD(slot->pid) == pid)) &&
+            !slot_held_by_other(i)) {
             if (reap) {
                 for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&slot->used[d], 0, __ATOMIC_RELEASE);
                 __atomic_store_n(&slot->pid, 0, __ATOMIC_RELEASE);
@@ -2864,6 +2886,7 @@ __attribute__((destructor)) static void vgpu_stop(void) {
     int slot = __atomic_load_n(&shr_me, __ATOMIC_ACQUIRE);
     if (shr && slot >= 0 && LOAD(shr->s[slot].pid) == getpid()) {
         for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&shr->s[slot].used[d], 0, __ATOMIC_RELEASE);
+        slot_lock(slot, F_UNLCK); /* before the slot is free, so its next owner can lock it */
         __atomic_store_n(&shr->s[slot].pid, 0, __ATOMIC_RELEASE);
     }
 }
