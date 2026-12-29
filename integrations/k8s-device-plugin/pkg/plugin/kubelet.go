@@ -61,7 +61,7 @@ func (k *KubeletPlugin) Run(ctx context.Context) error {
 		}
 		if err == nil {
 			lastErr = ""
-			log.Printf("kubelet restarted, registering %s again", ResourceName)
+			log.Printf("kubelet restarted, registering %s again", k.srv.ResourceName())
 			continue
 		}
 		if err.Error() != lastErr { // a stopped kubelet would otherwise log on every poll
@@ -107,7 +107,7 @@ func (k *KubeletPlugin) serve(ctx context.Context) error {
 	if err := k.register(ctx); err != nil {
 		return err
 	}
-	log.Printf("registered %s with the kubelet (%d slices)", ResourceName, len(k.srv.SnapshotDevices()))
+	log.Printf("registered %s with the kubelet (%d devices)", k.srv.ResourceName(), len(k.srv.SnapshotDevices()))
 
 	tick := time.NewTicker(k.poll)
 	defer tick.Stop()
@@ -143,7 +143,7 @@ func (k *KubeletPlugin) register(ctx context.Context) error {
 	_, err = pluginapi.NewRegistrationClient(conn).Register(ctx, &pluginapi.RegisterRequest{
 		Version:      pluginapi.Version,
 		Endpoint:     KubeletSocketName,
-		ResourceName: ResourceName,
+		ResourceName: k.srv.ResourceName(),
 		Options:      kubeletOptions(),
 	})
 	if err != nil {

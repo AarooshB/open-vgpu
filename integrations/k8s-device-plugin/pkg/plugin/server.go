@@ -78,6 +78,11 @@ func (s *Server) Scheduler() *Scheduler {
 	return s.sched
 }
 
+// ResourceName is the extended resource the plugin advertises to the kubelet.
+func (s *Server) ResourceName() string {
+	return s.alloc.Config().ResourceName()
+}
+
 func (s *Server) bumpDenials() {
 	s.mu.Lock()
 	s.denials++
@@ -385,7 +390,7 @@ func (s *Server) readOnlyMux() *http.ServeMux {
 	mux.HandleFunc("/v1/devices", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"resource": ResourceName,
+			"resource": s.ResourceName(),
 			"devices":  s.SnapshotDevices(),
 		})
 	})
@@ -437,6 +442,9 @@ func (s *Server) readOnlyMux() *http.ServeMux {
 			if d.Healthy {
 				val = d.MemoryLimitMB * 1024 * 1024
 				healthyByGPU[d.PhysicalIndex]++
+			}
+			if s.alloc.Config().MemoryUnits() {
+				continue // a series per unit would be thousands per node, all with the same value
 			}
 			fmt.Fprintf(&b, "open_vgpu_slice_mem_limit_bytes{slice=%q,gpu=%q} %d\n", d.ID, strconv.Itoa(d.PhysicalIndex), val)
 		}
