@@ -25,4 +25,13 @@ Without the webhook, pods can ask for `open-vgpu.ai/gpumem-units` directly.
 
 ## Fragmentation
 
-The kube-scheduler counts units per node, not per GPU. If a node has 8 GiB free as 4 GiB on each of two GPUs, an 8 GiB pod can be sent there. The kubelet then fails the pod with `UnexpectedAdmissionError` and `no single GPU has 8192 MiB free`. It is never split over two GPUs and never runs with a wrong cap. A Deployment creates a replacement pod, a bare pod has to be created again. Nodes with one GPU are not affected.
+The kube-scheduler counts units per node, not per GPU. If a node has 8 GiB free as 4 GiB on each of two GPUs, it can send an 8 GiB pod there. No GPU has room, so the kubelet fails the pod with `UnexpectedAdmissionError` and `no single GPU has 8192 MiB free`. It is never split over two GPUs and never runs with a wrong cap.
+
+To keep a Deployment from repeating that many times a second, the plugin then offers the free units of one GPU only, the one with the most. The replacement pod stays `Pending` until a node has room, and smaller pods keep running. What to expect:
+
+- The refusal itself takes 12 seconds, so that the kubelet can publish the lower number first (every 10 seconds by default). The kubelet starts no other pods on that node during those seconds. With a longer `nodeStatusUpdateFrequency`, more than one pod can fail.
+- Free units on the other GPUs are hidden for 10 minutes after the last refusal. The offer moves to another GPU as the first one fills up. Afterwards everything is offered again, so a pod that still does not fit can cause one more failed pod.
+- Hidden units show as `allocatable` below `capacity` on the node.
+- A bare pod that failed has to be created again.
+
+Nodes with one GPU are not affected.

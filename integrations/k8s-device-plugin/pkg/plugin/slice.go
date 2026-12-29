@@ -263,7 +263,7 @@ func (a *Allocator) Allocate(deviceIDs []string) (AllocationSpec, error) {
 	// The scheduler only knows the node's total, so the units it counted can be spread over GPUs.
 	// Two part-GPUs are not the one GPU the container asked for: fail rather than split its limit.
 	if a.cfg.MemoryUnits() && len(gpuIdxs) > 1 {
-		return AllocationSpec{}, fmt.Errorf("no single GPU has %d MiB free (%d units of %d MiB)",
+		return AllocationSpec{}, fmt.Errorf("%w %d MiB free (%d units of %d MiB)", errSplitUnits,
 			uint64(len(deviceIDs))*a.cfg.MemoryUnitMB, len(deviceIDs), a.cfg.MemoryUnitMB)
 	}
 

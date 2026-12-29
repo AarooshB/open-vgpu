@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	pluginapi "k8s.io/kubelet/pkg/apis/deviceplugin/v1beta1"
 )
@@ -215,5 +216,149 @@ func TestMemoryUnitMetricsStaySmall(t *testing.T) {
 	srv.MetricsHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	if n := strings.Count(rec.Body.String(), "\n"); n > 20 {
 		t.Fatalf("%d metric lines for one GPU", n)
+	}
+}
+
+// unitKubelet plays the kubelet: it hands out offered units that are not in use, and asks for a preference.
+type unitKubelet struct {
+	t    *testing.T
+	k    *KubeletPlugin
+	used map[string]bool
+}
+
+// offered returns the free units the plugin offers, per GPU.
+func (u *unitKubelet) offered() (ids []string, perGPU map[int]int) {
+	perGPU = map[int]int{}
+	withheld := u.k.srv.withheldUnits()
+	for _, d := range u.k.srv.SnapshotDevices() {
+		if d.Healthy && !withheld[d.ID] && !u.used[d.ID] {
+			ids = append(ids, d.ID)
+			perGPU[d.PhysicalIndex]++
+		}
+	}
+	return ids, perGPU
+}
+
+func (u *unitKubelet) start(units int) ([]string, error) {
+	u.t.Helper()
+	free, _ := u.offered()
+	if len(free) < units {
+		u.t.Fatalf("scheduler would not have sent %d units here, %d are offered", units, len(free))
+	}
+	pref, err := u.k.GetPreferredAllocation(context.Background(), &pluginapi.PreferredAllocationRequest{
+		ContainerRequests: []*pluginapi.ContainerPreferredAllocationRequest{{AvailableDeviceIDs: free, AllocationSize: int32(units)}}})
+	if err != nil {
+		u.t.Fatal(err)
+	}
+	ids := pref.ContainerResponses[0].DeviceIDs
+	_, err = u.k.Allocate(context.Background(), &pluginapi.AllocateRequest{
+		ContainerRequests: []*pluginapi.ContainerAllocateRequest{{DevicesIDs: ids}}})
+	if err == nil {
+		for _, id := range ids {
+			u.used[id] = true
+		}
+	}
+	return ids, err
+}
+
+func (u *unitKubelet) stop(ids []string) {
+	for _, id := range ids {
+		delete(u.used, id)
+	}
+}
+
+func TestMemoryUnitsOfferOneGPUAfterASplitRefusal(t *testing.T) {
+	k := NewKubeletPlugin(unitServer(t, 256, 24576, 24576), t.TempDir()) // 92 units each
+	k.splitWait = 0
+	u := &unitKubelet{t: t, k: k, used: map[string]bool{}}
+	want := func(when string, gpu0, gpu1 int) {
+		t.Helper()
+		if _, got := u.offered(); got[0] != gpu0 || got[1] != gpu1 {
+			t.Fatalf("%s: offered %v, want %d and %d", when, got, gpu0, gpu1)
+		}
+	}
+	must := func(units int) []string {
+		t.Helper()
+		ids, err := u.start(units)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	must(56)
+	second := must(56)
+	want("no refusal yet", 36, 36)
+
+	changed := k.srv.devicesChanged()
+	if _, err := u.start(60); err == nil || !strings.Contains(err.Error(), "no single GPU") {
+		t.Fatalf("60 units fit no GPU, got %v", err)
+	}
+	select {
+	case <-changed:
+	default:
+		t.Fatal("the kubelet is not told")
+	}
+	want("after the refusal the scheduler sees what one GPU has", 36, 0)
+
+	small := must(30)
+	want("the offer moves to the GPU with more room", 0, 36)
+	u.stop(small)
+
+	// The freed units join the ones on offer, although they are on two GPUs. A refusal sorts that out.
+	u.stop(second)
+	if _, err := u.start(120); err == nil {
+		t.Fatal("120 units fit no GPU")
+	}
+	want("the emptied GPU is on offer", 0, 92)
+	must(60)
+	want("the pod that waited runs", 36, 0)
+
+	// A GPU that fails while its units are on offer makes way for the other one.
+	k.srv.SetGPUHealth(0, false)
+	want("GPU 0 failed", 0, 32)
+
+	// Withholding ends by itself.
+	k.srv.mu.Lock()
+	k.srv.hold.timer.Reset(0)
+	changed = k.srv.changed
+	k.srv.mu.Unlock()
+	<-changed
+	k.srv.SetGPUHealth(0, true)
+	want("withholding is over", 36, 32)
+}
+
+func TestMemoryUnitSplitRefusalWaits(t *testing.T) {
+	k := NewKubeletPlugin(unitServer(t, 256, 4096, 4096), t.TempDir())
+	k.splitWait = time.Hour
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := k.Allocate(ctx, &pluginapi.AllocateRequest{ContainerRequests: []*pluginapi.ContainerAllocateRequest{
+			{DevicesIDs: []string{"open-vgpu-gpu0-m0000", "open-vgpu-gpu1-m0000"}}}})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("refused before the kubelet can publish the lower number: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("split units were allocated")
+	}
+}
+
+func TestSlicesAreNeverWithheld(t *testing.T) {
+	alloc, err := NewAllocator([]PhysicalGPU{{Index: 0, UUID: "GPU-0", TotalMemoryMB: 24576}, {Index: 1, UUID: "GPU-1", TotalMemoryMB: 24576}},
+		Config{SlicesPerGPU: 4, ReserveHeadroomMB: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := &unitKubelet{t: t, k: NewKubeletPlugin(NewServer(alloc), t.TempDir()), used: map[string]bool{}}
+	if _, err := u.start(6); err != nil { // slices may span GPUs
+		t.Fatal(err)
+	}
+	if _, got := u.offered(); got[0]+got[1] != 2 || u.k.srv.withheldUnits() != nil {
+		t.Fatalf("offered %v", got)
 	}
 }
