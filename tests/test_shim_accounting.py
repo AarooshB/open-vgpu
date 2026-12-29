@@ -48,9 +48,11 @@ int nvmlDeviceGetMemoryInfo_v2(void *dev, MemoryV2 *mem) {
 DRIVER = r"""
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
@@ -125,11 +127,94 @@ static int check_after_sigkill(void) {
     return result | check_report(nvml, 64 * MIB);
 }
 
+/* A child that takes 768 MiB and is still running when this returns. */
+static pid_t holder(void) {
+    int ready[2];
+    if (pipe(ready)) return -1;
+    pid_t child = fork();
+    if (!child) {
+        if (!fits(768 * MIB) || write(ready[1], "1", 1) != 1) _exit(2);
+        for (;;) pause();
+    }
+    close(ready[1]);
+    char byte;
+    int ok = child > 0 && read(ready[0], &byte, 1) == 1;
+    close(ready[0]);
+    return ok ? child : -1;
+}
+
+/* The worker is dead but its parent has not waited for it, so kill() still finds its PID. */
+static int check_unreaped(void) {
+    void *nvml = dlopen("libnvidia-ml.so.1", RTLD_NOW);
+    pid_t child = holder();
+    siginfo_t info;
+    if (!nvml || child < 0 || check_report(nvml, 768 * MIB)) return 2;
+    if (kill(child, SIGKILL) || waitid(P_PID, child, &info, WEXITED | WNOWAIT)) return 2;
+    int result = check_report(nvml, 0);
+    if (!fits(1024 * MIB)) {
+        fprintf(stderr, "a full-cap allocation was refused\n");
+        result = 1;
+    }
+    waitpid(child, NULL, 0);
+    return result;
+}
+
+/* The worker is dead and an unrelated live process now has its PID. */
+static int check_pid_reuse(void) {
+    void *nvml = dlopen("libnvidia-ml.so.1", RTLD_NOW);
+    pid_t worker_pid = holder();
+    if (!nvml || worker_pid < 0) return 2;
+    struct { int pid; unsigned start; P used[16]; } *slot;   /* the ledger's slots follow a 16-byte header */
+    int fd = open(getenv("VGPU_SHARED"), O_RDWR);
+    char *base = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (base == MAP_FAILED) return 2;
+    slot = (void *)(base + 16);
+    if (slot->pid != worker_pid || slot->used[0] != 768 * MIB) return 2;
+    kill(worker_pid, SIGKILL);
+    waitpid(worker_pid, NULL, 0);
+    usleep(50000);                               /* start times count in 10 ms ticks */
+    pid_t other = fork();
+    if (!other) for (;;) pause();
+    slot->pid = other;
+    int result = check_report(nvml, 0);
+    if (!fits(1024 * MIB)) {
+        fprintf(stderr, "a full-cap allocation was refused\n");
+        result = 1;
+    }
+    kill(other, SIGKILL);
+    waitpid(other, NULL, 0);
+    return result;
+}
+
+/* A live worker keeps its memory charged, also when its main thread has exited. */
+static void *hold_forever(void *arg) { for (;;) pause(); return arg; }
+static int check_live_owner(void) {
+    int ready[2];
+    if (pipe(ready)) return 2;
+    pid_t child = fork();
+    if (!child) {
+        pthread_t t;
+        if (!fits(768 * MIB) || pthread_create(&t, NULL, hold_forever, NULL)) _exit(2);
+        if (write(ready[1], "1", 1) != 1) _exit(2);
+        pthread_exit(NULL);
+    }
+    char byte;
+    if (child < 0 || read(ready[0], &byte, 1) != 1) return 2;
+    usleep(100000);
+    int result = fits(512 * MIB) || !fits(256 * MIB);
+    kill(child, SIGKILL);
+    waitpid(child, NULL, 0);
+    return result;
+}
+
 int main(int argc, char **argv) {
     lib = dlopen("libcuda.so.1", RTLD_NOW);
     pthread_barrier_init(&start, NULL, 16);
     P p, h;
     if (!strcmp(argv[1], "sigkill")) return check_after_sigkill();
+    if (!strcmp(argv[1], "unreaped")) return check_unreaped();
+    if (!strcmp(argv[1], "pid-reuse")) return check_pid_reuse();
+    if (!strcmp(argv[1], "live-owner")) return check_live_owner();
     if (!strcmp(argv[1], "reset")) {             /* the reset frees cuMemAlloc memory, not VMM handles */
         alloc(&p, 512 * MIB);
         F("cuMemCreate", P *, size_t, const void *, P)(&h, 512 * MIB, NULL, 0);
@@ -230,6 +315,12 @@ class TestShimAccounting(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             result = self.run_case("sigkill", VGPU_SHARED=str(Path(td) / "cap"), VGPU_RESERVE="64m")
             self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_shared_cap_drops_only_owners_that_are_gone(self) -> None:
+        for case in ("unreaped", "pid-reuse", "live-owner"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as td:
+                result = self.run_case(case, VGPU_SHARED=str(Path(td) / "cap"))
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_shared_cap_holds_across_threads_and_forked_workers(self) -> None:
         for case in ("threads", "fork"):
