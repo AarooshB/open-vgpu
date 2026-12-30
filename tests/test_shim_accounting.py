@@ -319,13 +319,13 @@ int main(int argc, char **argv) {
         printf("%d\n", thread_admitted * 8);
         return thread_admitted * 8 != 1024;     /* not over the cap, and nothing refused that fits */
     }
-    if (!strcmp(argv[1], "churn")) {             /* workers allocate and free near the cap, and some are killed */
+    if (!strcmp(argv[1], "churn")) {             /* workers allocate and free near the cap, and the first 4 are killed */
         struct { P held; } *all = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-        int *over = (int *)(all + 1);
+        int *over = (int *)(all + 1), *stop = over + 1;
         pid_t w[16];
         for (int i = 0; i < 16; i++)
             if (!(w[i] = fork())) {
-                for (unsigned k = i;; k++) {
+                for (unsigned k = i; !__atomic_load_n(stop, __ATOMIC_SEQ_CST); k++) {
                     size_t n = (64 + k * 37 % 5 * 64) * MIB;
                     if (alloc(&p, n)) continue;
                     if (i >= 4) {                /* counted inside the charge, and only by workers nobody kills */
@@ -334,9 +334,12 @@ int main(int argc, char **argv) {
                     }
                     F("cuMemFree_v2", P)(p);
                 }
+                _exit(0);
             }
         usleep(100000);
-        for (int i = 0; i < 16; i++) { kill(w[i], SIGKILL); usleep(2000); }
+        for (int i = 0; i < 4; i++) { kill(w[i], SIGKILL); usleep(2000); }
+        usleep(20000);
+        __atomic_store_n(stop, 1, __ATOMIC_SEQ_CST);
         while (wait(NULL) > 0) {}
         if (*over) fprintf(stderr, "over the cap\n");
         return *over || !fits(1024 * MIB);
