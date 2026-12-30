@@ -123,6 +123,7 @@ typedef struct CUDA_ARRAY3D_DESCRIPTOR_st {
 
 #define CUDA_SUCCESS 0
 #define CUDA_ERROR_OUT_OF_MEMORY 2
+#define CUDA_ERROR_INVALID_CONTEXT 201
 #define PTDS_FLAG (1ULL << 1)
 #define MEM_OP_MAP 1
 #define MEM_OP_UNMAP 2
@@ -264,6 +265,10 @@ static uintptr_t g_fake_next_obj = 0x90000ULL;
 static size_t g_fake_alloc_calls = 0;
 static size_t g_fake_forced_pitch = 0;
 static CUcontext g_fake_cur_ctx = NULL;
+static CUcontext g_fake_ctx_at_device_query = NULL;
+static CUcontext g_fake_popped_ctx = NULL;
+static CUcontext g_fake_saved_ctx = NULL;
+static int g_fake_ctx_pushed = 0;
 static CUcontext g_fake_green_target_ctx = NULL;
 static CUmemHandle g_fake_forced_import_handle = 0;
 static int g_fake_import_loc_type = 1;
@@ -273,6 +278,7 @@ static size_t g_fake_ipc_close_calls = 0;
 static CUdevice g_fake_cur_dev = 0;
 
 static CUresult fake_cuCtxGetDevice(CUdevice *d) {
+    g_fake_ctx_at_device_query = g_fake_cur_ctx;
     if (d) *d = g_fake_cur_dev;
     return CUDA_SUCCESS;
 }
@@ -544,6 +550,24 @@ static CUresult fake_cuCtxSetCurrent(CUcontext ctx) {
     return CUDA_SUCCESS;
 }
 
+/* The fixture only needs one temporary push for a stream's device query. */
+static CUresult fake_cuCtxPushCurrent_v2(CUcontext ctx) {
+    if (!ctx || g_fake_ctx_pushed) return CUDA_ERROR_INVALID_CONTEXT;
+    g_fake_saved_ctx = g_fake_cur_ctx;
+    g_fake_cur_ctx = ctx;
+    g_fake_ctx_pushed = 1;
+    return CUDA_SUCCESS;
+}
+
+static CUresult fake_cuCtxPopCurrent_v2(CUcontext *pctx) {
+    if (!g_fake_ctx_pushed) return CUDA_ERROR_INVALID_CONTEXT;
+    g_fake_popped_ctx = g_fake_cur_ctx;
+    if (pctx) *pctx = g_fake_popped_ctx;
+    g_fake_cur_ctx = g_fake_saved_ctx;
+    g_fake_ctx_pushed = 0;
+    return CUDA_SUCCESS;
+}
+
 static CUresult fake_cuDevicePrimaryCtxReset(CUdevice dev) {
     (void)dev;
     return CUDA_SUCCESS;
@@ -763,6 +787,8 @@ static int init_shim_api(struct shim_api *api) {
     BIND_FAKE(api, "cuCtxDestroy", fake_cuCtxDestroy);
     BIND_FAKE(api, "cuCtxDestroy_v2", fake_cuCtxDestroy);
     BIND_FAKE(api, "cuCtxSetCurrent", fake_cuCtxSetCurrent);
+    BIND_FAKE(api, "cuCtxPushCurrent_v2", fake_cuCtxPushCurrent_v2);
+    BIND_FAKE(api, "cuCtxPopCurrent_v2", fake_cuCtxPopCurrent_v2);
     BIND_FAKE(api, "cuDevicePrimaryCtxReset", fake_cuDevicePrimaryCtxReset);
     BIND_FAKE(api, "cuDevicePrimaryCtxReset_v2", fake_cuDevicePrimaryCtxReset);
     BIND_FAKE(api, "cuMemGetInfo", fake_cuMemGetInfo);
@@ -1323,7 +1349,19 @@ static int case_formats_locations_green_ctx_slab_and_fork(const struct shim_api 
     g_fake_green_target_ctx = ctx_green_owner;
     if (api->ctx_set_current(NULL) != CUDA_SUCCESS) return 1;
     CUdeviceptr p_green = 0;
-    if (api->mem_alloc_async(&p_green, 8 * MIB, (CUstream)(uintptr_t)0x5555ULL) != CUDA_SUCCESS) return 1;
+    g_fake_ctx_at_device_query = NULL;
+    g_fake_popped_ctx = NULL;
+    CUresult r = api->mem_alloc_async(&p_green, 8 * MIB, (CUstream)(uintptr_t)0x5555ULL);
+    if (r != CUDA_SUCCESS) {
+        fprintf(stderr, "  green context cuMemAllocAsync returned %d\n", r);
+        return 1;
+    }
+    if (g_fake_ctx_at_device_query != ctx_green_owner ||
+        g_fake_popped_ctx != ctx_green_owner || g_fake_cur_ctx != NULL) {
+        fprintf(stderr, "  green context %p: device query used %p, pop returned %p, current context is %p\n",
+                ctx_green_owner, g_fake_ctx_at_device_query, g_fake_popped_ctx, g_fake_cur_ctx);
+        return 1;
+    }
     if (api->primary_ctx_reset_v2(0) != CUDA_SUCCESS) return 1;
     if (!assert_free_mb(api, 56 * MIB, "green_ctx_stream_survives_primary_reset")) return 1;
     if (api->ctx_destroy_v2(ctx_green_owner) != CUDA_SUCCESS) return 1;
