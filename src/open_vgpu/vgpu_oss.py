@@ -409,6 +409,11 @@ class OpenVGPUManager:
         resolved_sm = parse_sm_pct(sm_limit_pct)
         if not command:
             raise Error("invalid_request", "provide a command after -- (for example: open-vgpu run -g 0 -m 12g -- python3 train.py)", 400)
+        # ld.so splits LD_PRELOAD on spaces and colons and expands dynamic
+        # tokens. It can warn and still start the job without the memory cap.
+        path = str(self.state_dir)
+        if re.search(r"[ :]|\$(?:\{(?:ORIGIN|LIB|PLATFORM)\}|(?:ORIGIN|LIB|PLATFORM)\b)", path, re.ASCII):
+            raise Error("invalid_request", "choose a --state-dir without spaces, colons or dynamic loader tokens", 400)
         lib = ensure_open_shim(self.state_dir / "bin")
         rec = self.create(
             gpu_index=gpu_index,

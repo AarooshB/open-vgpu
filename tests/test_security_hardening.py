@@ -157,6 +157,45 @@ class TestPythonSliceHardening(unittest.TestCase):
                 parse_mem_mb("99999t")
             self.assertEqual(parse_mem_mb("16t"), MAX_SLICE_MEM_MB)
 
+    def test_slice_rejects_state_paths_transformed_by_the_loader(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            for name in ("GPU Jobs", "gpu:jobs", "job-$ORIGIN", "job-${LIB}", "$PLATFORM-run"):
+                with self.subTest(name=name):
+                    manager = OpenVGPUManager(Path(td) / name)
+                    shim = manager.state_dir / "bin" / "libopenvgpu.so"
+                    with (
+                        mock.patch("open_vgpu.vgpu_oss.ensure_open_shim", return_value=shim) as build,
+                        mock.patch("subprocess.Popen") as launch,
+                    ):
+                        launch.return_value.wait.return_value = 0
+                        with self.assertRaises(Error) as result:
+                            manager.run_in_slice(
+                                gpu_index=0, mem_limit_mb=1024, gpu_total_mb=4096,
+                                command=[sys.executable, "-c", "pass"],
+                            )
+                    self.assertEqual(result.exception.code, "invalid_request")
+                    self.assertIn("--state-dir", str(result.exception))
+                    build.assert_not_called()
+                    launch.assert_not_called()
+                    self.assertFalse(manager.ledger_path.exists())
+
+    def test_slice_allows_literal_dollar_signs_in_state_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            manager = OpenVGPUManager(Path(td) / "train$2026-$LIBS")
+            shim = manager.state_dir / "bin" / "libopenvgpu.so"
+            with (
+                mock.patch("open_vgpu.vgpu_oss.ensure_open_shim", return_value=shim),
+                mock.patch("subprocess.Popen") as launch,
+            ):
+                launch.return_value.wait.return_value = 0
+                launch.return_value.returncode = 0
+                code = manager.run_in_slice(
+                    gpu_index=0, mem_limit_mb=1024, gpu_total_mb=4096,
+                    command=[sys.executable, "-c", "pass"],
+                )
+            self.assertEqual(code, 0)
+            self.assertEqual(launch.call_args.kwargs["env"]["LD_PRELOAD"], str(shim))
+
     def test_run_in_slice_strips_dangerous_loader_env_vars(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)

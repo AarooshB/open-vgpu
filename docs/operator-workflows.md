@@ -39,6 +39,13 @@ helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
 
 ## 2. Fractional Software vGPU Slicing (`open-vgpu slice`)
 
+For `run` and `slice run`, choose a state directory without spaces, colons or
+literal loader tokens such as `$ORIGIN`, `$LIB` and `$PLATFORM`. The Linux loader
+can split or expand the shim path in `LD_PRELOAD` and start the job without its
+memory cap. Set the directory before the command, for example
+`open-vgpu --state-dir /var/lib/open-vgpu run -g 0 -m 4g -- python3 train.py`.
+Drain active jobs before switching directories so all jobs share one ledger.
+
 Slice any NVIDIA GPU (`RTX 4090`, `L40S`, `A10`, `A100`, `H100`, `B200`) to an exact per-process or shared multi-worker VRAM cap:
 
 ```sh
