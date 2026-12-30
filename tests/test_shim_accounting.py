@@ -159,6 +159,29 @@ static int check_unreaped(void) {
     return result;
 }
 
+/* Threads can still allocate while their process exits, so its slot must not go to another process before it
+ * is gone. The memory comes back all the same. */
+static int check_exit(void) {
+    pid_t child = fork();
+    if (!child) exit(!fits(768 * MIB));
+    siginfo_t info;
+    if (child < 0 || waitid(P_PID, child, &info, WEXITED | WNOWAIT) || info.si_status) return 2;
+    int fd = open(getenv("VGPU_SHARED"), O_RDWR);
+    int *slot_pid = mmap(NULL, 4096, PROT_READ, MAP_SHARED, fd, 0);
+    if (slot_pid == MAP_FAILED) return 2;
+    int result = 0;
+    if (slot_pid[4] != child) {
+        fprintf(stderr, "the slot was given up before the process was gone\n");
+        result = 1;
+    }
+    if (!fits(1024 * MIB)) {
+        fprintf(stderr, "a full-cap allocation was refused\n");
+        result = 1;
+    }
+    waitpid(child, NULL, 0);
+    return result;
+}
+
 /* The worker is dead and a live process now has its slot. Either an unrelated process was given its PID, or
  * one with a shim that does not write the tag took the slot over. Only the second still holds the memory. */
 static int check_new_owner(int same_pid) {
@@ -252,6 +275,7 @@ int main(int argc, char **argv) {
     P p, h;
     if (!strcmp(argv[1], "sigkill")) return check_after_sigkill();
     if (!strcmp(argv[1], "unreaped")) return check_unreaped();
+    if (!strcmp(argv[1], "exit")) return check_exit();
     if (!strcmp(argv[1], "pid-reuse")) return check_new_owner(1);
     if (!strcmp(argv[1], "old-shim")) return check_new_owner(0);
     if (!strcmp(argv[1], "other-namespace")) return check_other_pid_namespace();
@@ -380,7 +404,7 @@ class TestShimAccounting(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_shared_cap_drops_only_owners_that_are_gone(self) -> None:
-        for case in ("unreaped", "pid-reuse", "old-shim", "live-owner", "other-namespace"):
+        for case in ("unreaped", "exit", "pid-reuse", "old-shim", "live-owner", "other-namespace"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as td:
                 result = self.run_case(case, VGPU_SHARED=str(Path(td) / "cap"))
                 self.assertEqual(result.returncode, 0, result.stderr)

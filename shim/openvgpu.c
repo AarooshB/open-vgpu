@@ -2932,9 +2932,8 @@ __attribute__((constructor(101))) static void vgpu_start(void) {
 __attribute__((destructor)) static void vgpu_stop(void) {
     int slot = __atomic_load_n(&shr_me, __ATOMIC_ACQUIRE);
     if (shr && slot >= 0 && LOAD(shr->s[slot].pid) == getpid()) {
+        /* Keep the slot: other threads can still be charging it, and must not charge its next owner. It is
+         * free once the process is gone. */
         for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&shr->s[slot].used[d], 0, __ATOMIC_RELEASE);
-        __atomic_store_n(&shr->s[slot].tag, 0, __ATOMIC_RELEASE);
-        slot_lock(slot, F_UNLCK); /* before the slot is free, so its next owner can lock it */
-        __atomic_store_n(&shr->s[slot].pid, 0, __ATOMIC_RELEASE);
     }
 }
