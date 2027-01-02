@@ -51,7 +51,8 @@ open-vgpu slice list --active
 open-vgpu slice stop <SLICE_ID>
 ```
 
-Run the workload in the foreground. While the command owns a slice, `slice stop` returns
+Run workloads in the foreground. While `slice run` or `slice exec-reserved` owns a slice,
+`slice stop` returns
 `slice_in_use` and keeps the memory reserved. Send SIGTERM to the `slice run` process to
 forward it to the direct child. A terminal Ctrl+C already signals the foreground group.
 On a keyboard interrupt the manager waits up to two additional seconds for the direct
@@ -65,14 +66,15 @@ descriptors, even in the same process group. Python subprocesses normally close 
 The manager releases capacity after the command exits if no inherited run lock remains.
 Automatic cleanup retries a busy lock for up to a second of backoff. A surviving lock
 holder protects the reservation even if the manager is killed. If the manager exits
-first, stop the slice explicitly after the last holder finishes.
+first, the next ledger scan can reclaim the slice once the recorded PID is dead,
+the run lock is free and no live shared-memory users remain. If the manager died
+before recording a PID, stop the slice explicitly after the last holder finishes.
 
 Check `slice list --active` and use `slice stop <SLICE_ID>` to reclaim the reservation.
 Keep the run-lock file in place so the manager can verify that the lock has been released.
 
 Before upgrading, finish existing workloads and upgrade all managers that share the state
-directory together. Runs started by older versions appear as manual reservations and lack
-the inherited run lock.
+directory together. Runs started by older versions lack the inherited run lock.
 
 ---
 

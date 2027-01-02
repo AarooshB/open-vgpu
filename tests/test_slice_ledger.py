@@ -156,7 +156,13 @@ class TestSliceLedger(unittest.TestCase):
             while not (pidfile.exists() and pidfile.read_text()) and time.monotonic() < deadline:
                 time.sleep(0.02)
             self.assertTrue(pidfile.exists() and pidfile.read_text(), "workload did not start")
-            yield runner, int(pidfile.read_text()), exit_file
+            pid = int(pidfile.read_text())
+            if mode != "signal-during-spawn":
+                manager = OpenVGPUManager(state_dir)
+                while not any(r.get("pid") == pid for r in manager._load().values()):
+                    self.assertLess(time.monotonic(), deadline, "manager did not publish workload PID")
+                    time.sleep(0.02)
+            yield runner, pid, exit_file
         finally:
             exit_file.touch()
             try:
@@ -198,6 +204,65 @@ class TestSliceLedger(unittest.TestCase):
                     time.sleep(0.02)
             self.assertEqual(manager.committed_mb(0), 0)
             manager.create(**SLICE)
+
+    def test_reserved_launch_rejects_stop_and_duplicate_exec_before_spawn(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            manager = OpenVGPUManager(Path(td))
+            record = manager.create(**SLICE, slice_id="wl-train", source="console")
+            sid = record["slice_id"]
+
+            def fail_launch(*args, **kwargs):
+                other = OpenVGPUManager(Path(td))
+                with self.assertRaises(Error) as stopped:
+                    other.stop(sid)
+                self.assertEqual(stopped.exception.code, "slice_in_use")
+                with self.assertRaises(Error) as duplicate:
+                    other.exec_reserved_slice(slice_id=sid, command=["duplicate"])
+                self.assertEqual(duplicate.exception.code, "slice_not_reserved")
+                self.assertEqual(other.committed_mb(0), SLICE["mem_limit_mb"])
+                raise FileNotFoundError("missing executable")
+
+            with (
+                patch.object(vgpu_oss, "ensure_open_shim", return_value=Path(td) / "absent.so"),
+                patch.object(subprocess, "Popen", side_effect=fail_launch),
+                self.assertRaises(FileNotFoundError),
+            ):
+                manager.exec_reserved_slice(slice_id=sid, command=["missing"])
+            self.assertEqual(manager.committed_mb(0), 0)
+            self.assertFalse((manager.vgpu_dir / sid / "run.lock").exists())
+
+    def test_dead_pid_does_not_override_a_live_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as td, self.running_job(Path(td)) as job:
+            runner, _, exit_file = job
+            manager = OpenVGPUManager(Path(td))
+            [rec] = manager.list_slices(active_only=True)
+            with patch.object(vgpu_oss, "_pid_is_alive", return_value=False):
+                self.assertEqual(manager.reap_stale_slices(), [])
+                self.assertEqual(manager.committed_mb(0), SLICE["mem_limit_mb"])
+                with self.assertRaises(Error) as denied:
+                    manager.create(**SLICE)
+                self.assertEqual(denied.exception.code, "insufficient_gpu_memory")
+                with self.assertRaises(Error) as busy:
+                    manager.stop(rec["slice_id"])
+                self.assertEqual(busy.exception.code, "slice_in_use")
+            exit_file.touch()
+            self.assertEqual(runner.wait(timeout=5), 0)
+            self.assertEqual(manager.committed_mb(0), 0)
+
+    def test_reap_after_supervisor_and_child_exit_cleans_up_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as td, self.running_job(Path(td)) as job:
+            runner, _, exit_file = job
+            manager = OpenVGPUManager(Path(td))
+            [rec] = manager.list_slices(active_only=True)
+            runner.kill()
+            runner.wait(timeout=5)
+            exit_file.touch()
+            deadline = time.monotonic() + 5
+            while manager.committed_mb(0) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertEqual(manager.committed_mb(0), 0)
+            self.assertFalse((manager.vgpu_dir / rec["slice_id"] / "run.lock").exists())
+            self.assertEqual(manager.list_slices()[0]["stop_reason"], "process_exited")
 
     def test_run_preserves_name_and_sm_limit(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -338,19 +403,24 @@ class TestSliceLedger(unittest.TestCase):
             ):
                 self.assertEqual(manager.run_in_slice(**SLICE, command=[sys.executable, "-c", "raise SystemExit(42)"]), 42)
             self.assertIn("no space left", warnings.getvalue())
-            [rec] = manager.list_slices(active_only=True)
-            manager.stop(rec["slice_id"])
+            # Inspect the failed write before list_slices reaps the dead process.
+            [rec] = manager._load().values()
+            self.assertEqual(rec["state"], "running")
+            lock = manager.vgpu_dir / rec["slice_id"] / "run.lock"
+            self.assertEqual([lock.stat().st_dev, lock.stat().st_ino], rec["run_lock"])
+            self.assertEqual(manager.list_slices(active_only=True), [])
+            self.assertFalse(lock.exists())
             self.assertEqual(manager.committed_mb(0), 0)
 
     def test_stop_keeps_lock_until_ledger_save_succeeds_and_preserves_replacement(self) -> None:
         with tempfile.TemporaryDirectory() as td, self.running_job(Path(td)) as job:
             runner, _, exit_file = job
-            runner.kill()
-            self.assertEqual(runner.wait(timeout=5), -signal.SIGKILL)
-            exit_file.touch()
             manager = OpenVGPUManager(Path(td))
             [record] = manager.list_slices(active_only=True)
             sid = record["slice_id"]
+            runner.kill()
+            self.assertEqual(runner.wait(timeout=5), -signal.SIGKILL)
+            exit_file.touch()
             lock = manager.vgpu_dir / sid / "run.lock"
             before = manager.ledger_path.read_bytes()
             save = manager._save
@@ -400,9 +470,9 @@ class TestSliceLedger(unittest.TestCase):
                 held.append(os.dup(pass_fds[0]))
                 raise FileNotFoundError("missing command")
 
-            def release(slice_id):
+            def release(slice_id, *, stop_reason=None):
                 try:
-                    return stop(slice_id)
+                    return stop(slice_id, stop_reason=stop_reason)
                 except Error as exc:
                     self.assertEqual(exc.code, "slice_in_use")
                     self.assertEqual(manager.committed_mb(0), SLICE["mem_limit_mb"])
