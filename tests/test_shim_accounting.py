@@ -57,6 +57,7 @@ DRIVER = r"""
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 typedef unsigned long long P;
 #define MIB (1ULL << 20)
@@ -66,6 +67,25 @@ static int alloc(P *p, size_t n) { return F("cuMemAlloc_v2", P *, size_t)(p, n);
 static int fits(size_t n) { P p; return alloc(&p, n) == 0; }
 static pthread_barrier_t start;
 static int thread_admitted;
+/* Two 600 MiB requests cannot both win, but a 64 MiB request always fits
+ * alongside either winner. Keep every successful charge until all three return. */
+static int mixed_failed;
+static void *mixed_worker(void *arg) {
+    size_t n = (size_t)arg;
+    for (int k = 0; k < 5000; k++) {
+        P p;
+        pthread_barrier_wait(&start);
+        int ok = !alloc(&p, n * MIB);
+        if (ok) __atomic_fetch_add(&thread_admitted, (int)n, __ATOMIC_SEQ_CST);
+        pthread_barrier_wait(&start);
+        if (n == 64) {
+            if (__atomic_exchange_n(&thread_admitted, 0, __ATOMIC_SEQ_CST) != 664) mixed_failed = 1;
+        }
+        if (ok && F("cuMemFree_v2", P)(p)) abort();
+    }
+    return NULL;
+}
+
 static void *worker(void *arg) {
     pthread_barrier_wait(&start);
     for (int k = 0; k < 32; k++)               /* small steps: many check-then-add windows */
@@ -170,8 +190,8 @@ static int check_exit(void) {
     int *slot_pid = mmap(NULL, 4096, PROT_READ, MAP_SHARED, fd, 0);
     if (slot_pid == MAP_FAILED) return 2;
     int result = 0;
-    if (slot_pid[4] != child) {
-        fprintf(stderr, "the slot was given up before the process was gone\n");
+    if (slot_pid[4] != 0) {
+        fprintf(stderr, "the slot was not cleared after its owner stopped writing\n");
         result = 1;
     }
     if (!fits(1024 * MIB)) {
@@ -182,14 +202,13 @@ static int check_exit(void) {
     return result;
 }
 
-/* The worker is dead and a live process now has its slot. Either an unrelated process was given its PID, or
- * one with a shim that does not write the tag took the slot over. Only the second still holds the memory. */
-static int check_new_owner(int same_pid) {
+/* Reuse a dead worker's slot with an unrelated process or a legacy shim that has the ledger open. */
+static int check_new_owner(int same_pid, int opens_ledger) {
     void *nvml = dlopen("libnvidia-ml.so.1", RTLD_NOW);
     pid_t worker_pid = holder();
     if (!nvml || worker_pid < 0) return 2;
-    struct { int pid; unsigned tag; P used[16]; } *slot;   /* the ledger's slots follow a 16-byte header */
-    int fd = open(getenv("VGPU_SHARED"), O_RDWR);
+    struct { int pid; int denials; P used[16]; } *slot;   /* the ledger's slots follow a 16-byte header */
+    int fd = open(getenv("VGPU_SHARED"), O_RDWR | O_CLOEXEC);
     char *base = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (base == MAP_FAILED) return 2;
     slot = (void *)(base + 16);
@@ -197,17 +216,55 @@ static int check_new_owner(int same_pid) {
     kill(worker_pid, SIGKILL);
     waitpid(worker_pid, NULL, 0);
     usleep(50000);                               /* start times count in 10 ms ticks */
+    int exec_ready[2];
+    if (pipe2(exec_ready, O_CLOEXEC) != 0) return 2;
     pid_t other = fork();
-    if (!other) for (;;) pause();
+    if (!other) {
+        close(exec_ready[0]);
+        unsetenv("VGPU_SHARED");
+        if (opens_ledger && fcntl(fd, F_SETFD, 0) != 0) _exit(2);
+        execl("/bin/sleep", "sleep", "60", (char *)NULL);
+        _exit(2);
+    }
+    close(exec_ready[1]);
+    char byte;
+    if (other < 0 || read(exec_ready[0], &byte, 1) != 0) return 2;
+    close(exec_ready[0]);
     slot->pid = other;
-    if (same_pid) slot->tag = (slot->tag & ~(0x3ffu << 20)) | (other & 0x3ff) << 20;
-    int result = check_report(nvml, same_pid ? 0 : 768 * MIB);
-    if (fits(1024 * MIB) != same_pid) {
-        fprintf(stderr, "a full-cap allocation was %s\n", same_pid ? "refused" : "allowed");
+    int result = 2;
+    if (same_pid) {
+        struct { int pid; unsigned start, flags; } owners[128];
+        const char *attr = "user.openvgpu.owners.v1";
+        if (fgetxattr(fd, attr, owners, sizeof owners) != sizeof owners || owners[0].pid != worker_pid) goto out;
+        owners[0].pid = other;
+        if (fsetxattr(fd, attr, owners, sizeof owners, 0) != 0) goto out;
+    }
+    int reclaimed = same_pid && !opens_ledger;
+    result = check_report(nvml, reclaimed ? 0 : 768 * MIB);
+    if (fits(1024 * MIB) != reclaimed) {
+        fprintf(stderr, "a full-cap allocation was %s\n", reclaimed ? "refused" : "allowed");
         result = 1;
     }
+out:
     kill(other, SIGKILL);
     waitpid(other, NULL, 0);
+    munmap(base, 4096);
+    close(fd);
+    return result;
+}
+
+/* Missing or malformed optional owner metadata must not discard another live process's charge. */
+static int check_missing_owner_table(void) {
+    pid_t worker = holder();
+    if (worker < 0) return 2;
+    int fd = open(getenv("VGPU_SHARED"), O_RDWR);
+    int result = 2;
+    if (fd >= 0 && fsetxattr(fd, "user.openvgpu.owners.v1", "x", 1, 0) == 0)
+        result = fits(512 * MIB) || !fits(256 * MIB);
+    kill(worker, SIGKILL);
+    waitpid(worker, NULL, 0);
+    if (result != 2 && !fits(768 * MIB)) result = 1;
+    if (fd >= 0) close(fd);
     return result;
 }
 
@@ -271,13 +328,23 @@ static int check_live_owner(void) {
 
 int main(int argc, char **argv) {
     lib = dlopen("libcuda.so.1", RTLD_NOW);
+    if (!strcmp(argv[1], "mixed")) {
+        pthread_t t[3];
+        pthread_barrier_init(&start, NULL, 3);
+        for (int i = 0; i < 3; i++)
+            if (pthread_create(&t[i], NULL, mixed_worker, (void *)(size_t)(i ? 600 : 64))) return 2;
+        for (int i = 0; i < 3; i++) pthread_join(t[i], NULL);
+        return mixed_failed;
+    }
     pthread_barrier_init(&start, NULL, 16);
     P p, h;
     if (!strcmp(argv[1], "sigkill")) return check_after_sigkill();
     if (!strcmp(argv[1], "unreaped")) return check_unreaped();
     if (!strcmp(argv[1], "exit")) return check_exit();
-    if (!strcmp(argv[1], "pid-reuse")) return check_new_owner(1);
-    if (!strcmp(argv[1], "old-shim")) return check_new_owner(0);
+    if (!strcmp(argv[1], "pid-reuse")) return check_new_owner(1, 0);
+    if (!strcmp(argv[1], "old-shim")) return check_new_owner(0, 0);
+    if (!strcmp(argv[1], "old-shim-reused-pid")) return check_new_owner(1, 1);
+    if (!strcmp(argv[1], "missing-owner-table")) return check_missing_owner_table();
     if (!strcmp(argv[1], "other-namespace")) return check_other_pid_namespace();
     if (!strcmp(argv[1], "live-owner")) return check_live_owner();
     if (!strcmp(argv[1], "reset")) {             /* the reset frees cuMemAlloc memory, not VMM handles */
@@ -406,11 +473,35 @@ class TestShimAccounting(unittest.TestCase):
             result = self.run_case("sigkill", VGPU_SHARED=str(Path(td) / "cap"), VGPU_RESERVE="64m")
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_shared_cap_with_xattr_reads_denied(self) -> None:
+        # Some container profiles allow the ledger and its locks but deny xattrs.
+        with tempfile.TemporaryDirectory() as td:
+            denied = Path(td) / "deny.so"
+            subprocess.run(
+                ["gcc", "-shared", "-fPIC", "-x", "c", "-", "-o", str(denied)],
+                input=(
+                    "#include <errno.h>\n#include <sys/xattr.h>\n"
+                    "ssize_t fgetxattr(int fd, const char *n, void *v, size_t sz) { errno = EPERM; return -1; }\n"
+                ),
+                text=True,
+                check=True,
+            )
+            result = self.run_case(
+                "sigkill", VGPU_SHARED=str(Path(td) / "cap"), VGPU_RESERVE="64m",
+                LD_PRELOAD=f"{denied}:{self.env['LD_PRELOAD']}",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_shared_cap_drops_only_owners_that_are_gone(self) -> None:
-        for case in ("unreaped", "exit", "pid-reuse", "old-shim", "live-owner", "other-namespace"):
+        for case in ("unreaped", "exit", "pid-reuse", "old-shim", "old-shim-reused-pid", "missing-owner-table", "live-owner", "other-namespace"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as td:
                 result = self.run_case(case, VGPU_SHARED=str(Path(td) / "cap"))
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_shared_cap_mixed_sizes_admits_small_request(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            result = self.run_case("mixed", VGPU_SHARED=str(Path(td) / "cap"))
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_shared_cap_holds_across_threads_and_forked_workers(self) -> None:
         for case in ("threads", "fork", "churn"):
