@@ -26,8 +26,10 @@
 #include <time.h>
 #include <unistd.h>
 #if defined(__linux__)
+#include <dirent.h>
 #include <elf.h>
 #include <link.h>
+#include <sys/xattr.h>
 #endif
 
 typedef int CUresult;
@@ -37,6 +39,7 @@ typedef unsigned long long CUdeviceptr;
 typedef unsigned long long CUmemHandle;
 typedef unsigned long long cuuint64_t;
 typedef void *CUstream;
+typedef void *CUfunction;
 typedef void *CUcontext;
 typedef void *CUpool;
 typedef void *CUarr;
@@ -167,6 +170,11 @@ enum {
 static uint64_t limit_b, reserve_b;
 static uint64_t dev_limit_b[MAXDEV];
 static int log_lvl;
+static int sm_limit_pct;
+static uint64_t sm_active_ns;
+static uint64_t sm_window_start_ns;
+static uint32_t sm_launches;
+static pthread_mutex_t sm_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t used_b[MAXDEV];
 
 static inline uint64_t limit_for(int dev) {
@@ -200,17 +208,34 @@ static inline void sub_u64_atomic_clamp(uint64_t *target, uint64_t n) {
     }
 }
 
-/* tag tells a live owner from an unrelated process that was given its PID later. It holds the low bits of
- * the owner's start time, and of its PID: shims that predate the field take over a slot without writing it,
- * and a tag for another PID says nothing about them. */
-#define TAG_KNOWN 0x80000000u
-#define TAG_PID(pid) (((uint32_t)(pid) & 0x3ffu) << 20)
-#define TAG_START(start) ((uint32_t)(start) & 0xfffffu)
-struct shslot { int pid; uint32_t tag; uint64_t used[MAXDEV]; };
-struct shreg { uint32_t magic, nslot; uint64_t limit; struct shslot s[NSLOT]; };
+struct shslot {
+    int pid;
+    int pad; /* per-slot OOM denial count, saturated at INT32_MAX */
+    uint64_t used[MAXDEV];
+};
+_Static_assert(sizeof(struct shslot) == 136, "shslot ABI size");
+_Static_assert(__builtin_offsetof(struct shslot, pad) == 4, "shslot pad offset");
+
+struct shreg {
+    uint32_t magic, nslot;
+    uint64_t limit; /* cumulative slice OOM denial count at byte offset 8 */
+    struct shslot s[NSLOT];
+};
+_Static_assert(sizeof(struct shreg) == 17424, "shreg ABI size");
+_Static_assert(__builtin_offsetof(struct shreg, limit) == 8, "shreg limit offset");
+/* A separate xattr keeps owner metadata on the ledger inode, including through bind mounts,
+ * without changing the ledger ABI or using its OOM counters. Writers hold the ledger flock. */
+#define SHOWNERS_XATTR "user.openvgpu.owners.v1"
+#define OWNER_KNOWN 1u
+struct showner { int32_t pid; uint32_t start, flags; };
+struct showners { struct showner s[NSLOT]; };
+
 #define SHMAGIC 0x6f766770u
 static struct shreg *shr;
 static int shr_fd = -1, shr_me = -1, shr_required = 0;
+/* The high bit closes the slot to new writers. The other bits count writers already in flight. */
+#define SHR_STOPPING (1u << 31)
+static unsigned shr_writers;
 static char shr_saved_path[4096];
 /* flock does not exclude threads sharing shr_fd */
 static pthread_mutex_t shr_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -284,6 +309,10 @@ static pthread_once_t once = PTHREAD_ONCE_INIT;
     X(cuMemGetInfo_v2, "cuMemGetInfo", 3020, ANY_STREAM_MODE)                                                        \
     X(cuDeviceTotalMem, "cuDeviceTotalMem", 0, ANY_STREAM_MODE)                                                      \
     X(cuDeviceTotalMem_v2, "cuDeviceTotalMem", 3020, ANY_STREAM_MODE)                                                \
+    X(cuLaunchKernel, "cuLaunchKernel", 0, 0)                                                                        \
+    X(cuLaunchKernel_ptsz, "cuLaunchKernel", 0, 1)                                                                   \
+    X(cuLaunchCooperativeKernel, "cuLaunchCooperativeKernel", 0, 0)                                                  \
+    X(cuLaunchCooperativeKernel_ptsz, "cuLaunchCooperativeKernel", 0, 1)                                             \
     X(cuGetProcAddress, "cuGetProcAddress", 0, ANY_STREAM_MODE)                                                      \
     X(cuGetProcAddress_v2, "cuGetProcAddress", 11030, ANY_STREAM_MODE)                                               \
     X(nvmlDeviceGetMemoryInfo, "", 0, ANY_STREAM_MODE)                                                               \
@@ -302,6 +331,8 @@ enum {
     F_cuMemGetAllocationPropertiesFromHandle,
     F_cuMemGetAddressRange_v2,
     F_cuMemGetAddressRange,
+    F_cuStreamSynchronize,
+    F_cuStreamSynchronize_ptsz,
     F_nvmlDeviceGetIndex,
     F_N
 };
@@ -377,6 +408,23 @@ static uint64_t parse_mb(const char *s) {
     while (is_ascii_space((unsigned char)*end)) end++;
     if (*end != '\0') return 0;
     return scale_bytes(v, 1ULL << 20);
+}
+
+static int parse_pct_1_100(const char *s) {
+    if (!s) return 0;
+    const char *p = s;
+    while (is_ascii_space((unsigned char)*p)) p++;
+    if (*p < '0' || *p > '9') return 0;
+    int val = 0;
+    while (*p >= '0' && *p <= '9') {
+        val = val * 10 + (*p - '0');
+        if (val > 100) return 0;
+        p++;
+    }
+    if (*p == '%') p++;
+    while (is_ascii_space((unsigned char)*p)) p++;
+    if (*p != '\0') return 0;
+    return (val >= 1 && val <= 100) ? val : 0;
 }
 
 #if defined(__linux__)
@@ -619,20 +667,75 @@ static int proc_identity(int pid, uint32_t *start, int *exited) {
 #endif
 }
 
-static uint32_t proc_tag(int pid) {
-    uint32_t start = 0;
-    int exited = 0;
-    return proc_identity(pid, &start, &exited) ? TAG_KNOWN | TAG_PID(pid) | TAG_START(start) : 0;
+static struct showner proc_owner(int pid) {
+    struct showner owner = { .pid = pid };
+    int exited;
+    if (proc_identity(pid, &owner.start, &exited)) owner.flags = OWNER_KNOWN;
+    return owner;
+}
+
+/* Without a readable table, use only the kernel slot lock and PID liveness. */
+static int read_owners(struct showners *owners) {
+#if defined(__linux__)
+    ssize_t n = fgetxattr(shr_fd, SHOWNERS_XATTR, owners, sizeof *owners);
+    if (n == (ssize_t)sizeof *owners) return 1;
+    if (n < 0 && errno != ENODATA && errno != ENOTSUP && errno != ERANGE) return -1;
+#endif
+    memset(owners, 0, sizeof *owners);
+    return 0;
+}
+
+static int write_owners(const struct showners *owners) {
+#if defined(__linux__)
+    return fsetxattr(shr_fd, SHOWNERS_XATTR, owners, sizeof *owners, 0) == 0;
+#else
+    (void)owners;
+    return 0;
+#endif
+}
+
+/* A legacy shim can reuse the exact PID without updating the owner record. A
+ * process with the ledger open might still own the charge. Keep it if we cannot tell. */
+static int proc_has_ledger(int pid) {
+#if defined(__linux__)
+    char path[64];
+    struct stat ledger;
+    if (fstat(shr_fd, &ledger) != 0) return 1;
+    snprintf(path, sizeof path, "/proc/%d/fd", pid);
+    DIR *fds = opendir(path);
+    if (!fds) return 1;
+    int open_or_unknown = 1;
+    for (;;) {
+        errno = 0;
+        struct dirent *entry = readdir(fds);
+        if (!entry) {
+            open_or_unknown = errno != 0;
+            break;
+        }
+        if (entry->d_name[0] < '0' || entry->d_name[0] > '9') continue;
+        struct stat fd;
+        if (fstatat(dirfd(fds), entry->d_name, &fd, 0) != 0) {
+            if (errno != ENOENT) break;
+        } else if (fd.st_dev == ledger.st_dev && fd.st_ino == ledger.st_ino) {
+            break;
+        }
+    }
+    closedir(fds);
+    return open_or_unknown;
+#else
+    (void)pid;
+    return 1;
+#endif
 }
 
 /* 1 if kill() finds pid, but the process that took the slot is gone: it exited and nobody waited for it,
  * or its PID now belongs to another process. */
-static int owner_gone(int pid, uint32_t tag) {
+static int owner_gone(int pid, const struct showner *owner) {
     uint32_t start = 0;
     int exited = 0;
     if (!proc_identity(pid, &start, &exited)) return 0;
     if (exited) return 1;
-    return (tag & TAG_KNOWN) && (tag & TAG_PID(~0)) == TAG_PID(pid) && TAG_START(tag) != TAG_START(start);
+    return owner->pid == pid && (owner->flags & OWNER_KNOWN) && owner->start != start && !proc_has_ledger(pid);
 }
 
 /* Every process keeps a lock on one byte of the ledger, the index of its slot. The kernel drops it when the
@@ -653,7 +756,7 @@ static int slot_lock_op(int slot, int cmd, short type) {
 #endif
 }
 static int slot_held_by_other(int slot) { return slot_lock_op(slot, 0, F_WRLCK); }
-static void slot_lock(int slot, short type) { (void)slot_lock_op(slot, 1, type); }
+static int slot_lock(int slot, short type) { return slot_lock_op(slot, 1, type); }
 
 static int shared_path_ok(const char *path) {
     if (!path || path[0] != '/') return 0;
@@ -777,48 +880,119 @@ static void shared_open(const char *path) {
     shr_fd = fd;
 }
 
+/* Lock hierarchy matches atfork_prepare: shr_mu (+ flock) -> mu -> sm_mu.
+ * Callers of sh_lock, vused, and take_room never hold mu or sm_mu.
+ */
+static int sh_lock(void) {
+    pthread_mutex_lock(&shr_mu);
+    for (;;) {
+        if (flock(shr_fd, LOCK_EX) == 0) return 1;
+        if (errno != EINTR) {
+            pthread_mutex_unlock(&shr_mu);
+            return 0;
+        }
+    }
+}
+
+static void sh_unlock(void) {
+    (void)flock(shr_fd, LOCK_UN);
+    pthread_mutex_unlock(&shr_mu);
+}
+
+static int begin_shared_write(void) {
+    unsigned state = LOAD(shr_writers);
+    do {
+        if (state & SHR_STOPPING) return 0;
+    } while (!__atomic_compare_exchange_n(&shr_writers, &state, state + 1, 1, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED));
+    return 1;
+}
+
+static void end_shared_write(void) {
+    __atomic_fetch_sub(&shr_writers, 1, __ATOMIC_RELEASE);
+}
+
+static void record_shared_oom_locked(int me) {
+    (void)__atomic_add_fetch(&shr->limit, 1, __ATOMIC_RELAXED);
+    if (me >= 0 && me < NSLOT) {
+        int cur_pad = __atomic_load_n(&shr->s[me].pad, __ATOMIC_RELAXED);
+        if (cur_pad < 0) {
+            __atomic_store_n(&shr->s[me].pad, 1, __ATOMIC_RELEASE);
+        } else if (cur_pad < INT32_MAX) {
+            __atomic_store_n(&shr->s[me].pad, cur_pad + 1, __ATOMIC_RELEASE);
+        }
+    }
+}
+
+/* Called under the ledger flock. Without a freshly written record, a readable stale
+ * record for this exact PID must never be associated with the new owner. */
+static int claim_slot(int slot, int pid, struct showner owner, struct showners *owners) {
+    struct shslot *s = &shr->s[slot];
+    struct showner previous = owners->s[slot];
+    int held = slot_lock(slot, F_WRLCK);
+    owners->s[slot] = owner;
+    if (!write_owners(owners)) {
+        owners->s[slot] = previous;
+        if (previous.pid == pid) {
+            if (held) slot_lock(slot, F_UNLCK);
+            return 0;
+        }
+    }
+    __atomic_store_n(&s->pid, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&s->pad, 0, __ATOMIC_RELEASE);
+    for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&s->used[d], 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&s->pid, pid, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&shr_me, slot, __ATOMIC_RELEASE);
+    return 1;
+}
+
 static int my_slot(void) {
     int me = getpid();
-    int cur_slot = __atomic_load_n(&shr_me, __ATOMIC_ACQUIRE);
+    int cur_slot = LOAD(shr_me);
     if (cur_slot >= 0 && LOAD(shr->s[cur_slot].pid) == me) return cur_slot;
-    int slot = -1;
-    for (int i = 0; i < NSLOT && slot < 0; i++)
-        if (LOAD(shr->s[i].pid) == me && !slot_held_by_other(i)) slot = i;
-    for (int i = 0; i < NSLOT && slot < 0; i++)
-        if (!alive(LOAD(shr->s[i].pid)) && !slot_held_by_other(i)) slot = i;
-    for (int i = 0; i < NSLOT && slot < 0; i++)
-        if (owner_gone(LOAD(shr->s[i].pid), LOAD(shr->s[i].tag)) && !slot_held_by_other(i)) slot = i;
-    if (slot >= 0) {
-        for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&shr->s[slot].used[d], 0, __ATOMIC_RELEASE);
-        __atomic_store_n(&shr->s[slot].pid, 0, __ATOMIC_RELEASE); /* no reader may pair the old PID with the new tag */
-        __atomic_store_n(&shr->s[slot].tag, proc_tag(me), __ATOMIC_RELEASE);
-        __atomic_store_n(&shr->s[slot].pid, me, __ATOMIC_RELEASE);
-        slot_lock(slot, F_WRLCK);
-    }
-    __atomic_store_n(&shr_me, slot, __ATOMIC_RELEASE);
-    return slot;
+    struct showners owners;
+    if (read_owners(&owners) < 0) return -1;
+    struct showner owner = proc_owner(me);
+    for (int i = 0; i < NSLOT; i++)
+        if (LOAD(shr->s[i].pid) == me && !slot_held_by_other(i) && claim_slot(i, me, owner, &owners)) return i;
+    for (int i = 0; i < NSLOT; i++)
+        if (!alive(LOAD(shr->s[i].pid)) && !slot_held_by_other(i) && claim_slot(i, me, owner, &owners)) return i;
+    for (int i = 0; i < NSLOT; i++)
+        if (owner_gone(LOAD(shr->s[i].pid), &owners.s[i]) && !slot_held_by_other(i) &&
+            claim_slot(i, me, owner, &owners)) return i;
+    __atomic_store_n(&shr_me, -1, __ATOMIC_RELEASE);
+    return -1;
 }
 
 /* A held lock settles it with one system call. Without one, verify also looks behind a PID that kill() finds. */
-static int slot_dead(int i, int pid, uint32_t tag, int verify) {
+static int slot_dead(int i, int pid, const struct showner *owner, int verify) {
     if (!verify) return !alive(pid) && !slot_held_by_other(i);
-    return !slot_held_by_other(i) && (!alive(pid) || owner_gone(pid, tag));
+    return !slot_held_by_other(i) && (!alive(pid) || owner_gone(pid, owner));
 }
 
 /* verify also drops slots whose owner is gone although kill() finds the PID. That can read /proc, so
  * allocations only ask for it before they refuse. */
-static uint64_t shared_sum(int dev, int reap, int verify) {
+static uint64_t shared_sum(int dev, int reap, int verify, int *dead) {
     if (dev < 0 || dev >= MAXDEV) dev = 0;
     uint64_t s = 0;
-    int mine = __atomic_load_n(&shr_me, __ATOMIC_ACQUIRE);
+    int mine = LOAD(shr_me);
+    struct showners owners = {0};
+    int have_owners = verify ? read_owners(&owners) : 0;
+    if (have_owners < 0) memset(&owners, 0, sizeof owners);
+    int owners_changed = 0;
     for (int i = 0; i < NSLOT; i++) {
         struct shslot *slot = &shr->s[i];
         int pid = LOAD(slot->pid);
         if (!pid) continue;
-        uint32_t tag = LOAD(slot->tag);
-        if (i != mine && slot_dead(i, pid, tag, verify) && LOAD(slot->pid) == pid) {
+        if (i != mine && slot_dead(i, pid, &owners.s[i], verify) && LOAD(slot->pid) == pid) {
+            if (dead) *dead = 1;
             if (reap) {
+                if (!verify && have_owners == 0) have_owners = read_owners(&owners);
                 for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&slot->used[d], 0, __ATOMIC_RELEASE);
+                __atomic_store_n(&slot->pad, 0, __ATOMIC_RELEASE);
+                if (have_owners == 1 && owners.s[i].pid) {
+                    owners.s[i] = (struct showner){0};
+                    owners_changed = 1;
+                }
                 __atomic_store_n(&slot->pid, 0, __ATOMIC_RELEASE);
             }
             continue;
@@ -827,6 +1001,7 @@ static uint64_t shared_sum(int dev, int reap, int verify) {
         /* A reporting reader can race with a writer reusing the slot. */
         if (reap || LOAD(slot->pid) == pid) s = add_u64_sat(s, used);
     }
+    if (owners_changed) (void)write_owners(&owners);
     return s;
 }
 
@@ -835,7 +1010,15 @@ static void init(void);
 static uint64_t vused(int dev) {
     if (dev < 0 || dev >= MAXDEV) dev = 0;
     if (shr_required && !shr) return UINT64_MAX;
-    return add_u64_sat(reserve_b, shr ? shared_sum(dev, 0, 1) : LOAD(used_b[dev]));
+    if (!shr) return add_u64_sat(reserve_b, LOAD(used_b[dev]));
+    int dead = 0;
+    uint64_t used = shared_sum(dev, 0, 1, &dead);
+    /* Reports normally avoid the file lock, but reap confirmed dead slots under it. */
+    if (dead && sh_lock()) {
+        used = shared_sum(dev, 1, 1, NULL);
+        sh_unlock();
+    }
+    return add_u64_sat(reserve_b, used);
 }
 
 static int take_room(int dev, uint64_t n, const char *what) {
@@ -850,18 +1033,22 @@ static int take_room(int dev, uint64_t n, const char *what) {
         return 1;
     }
     int ok = 1;
+    if (shr && !begin_shared_write()) return 0;
     if (shr) {
-        pthread_mutex_lock(&shr_mu);
-        if (flock(shr_fd, LOCK_EX) != 0) {
-            pthread_mutex_unlock(&shr_mu);
+        if (!sh_lock()) {
+            (void)__atomic_add_fetch(&shr->limit, 1, __ATOMIC_RELAXED);
+            end_shared_write();
             return 0;
         }
         int me = my_slot();
         if (me < 0) {
             ok = 0;
         } else {
-            uint64_t cur_all = shared_sum(dev, 1, 0);
-            if (lim && add_u64_sat(add_u64_sat(reserve_b, cur_all), n) > lim) cur_all = shared_sum(dev, 1, 1);
+            uint64_t cur_all = shared_sum(dev, 1, 0, NULL);
+            uint64_t need = 0;
+            if (!add_u64_checked(reserve_b, cur_all, &need) ||
+                !add_u64_checked(need, n, &need) || (lim && need > lim))
+                cur_all = shared_sum(dev, 1, 1, NULL);
             uint64_t me_cur = LOAD(shr->s[me].used[dev]);
             uint64_t with_res = 0, total_need = 0, me_next = 0;
             if (!add_u64_checked(reserve_b, cur_all, &with_res) ||
@@ -873,8 +1060,8 @@ static int take_room(int dev, uint64_t n, const char *what) {
                 __atomic_fetch_add(&shr->s[me].used[dev], n, __ATOMIC_ACQ_REL);
             }
         }
-        flock(shr_fd, LOCK_UN);
-        pthread_mutex_unlock(&shr_mu);
+        if (!ok) record_shared_oom_locked(me);
+        sh_unlock();
     } else {
         uint64_t cur = LOAD(used_b[dev]);
         for (;;) {
@@ -890,6 +1077,7 @@ static int take_room(int dev, uint64_t n, const char *what) {
                 break;
         }
     }
+    if (shr) end_shared_write();
     if (!ok && log_lvl >= 1) {
         vlog(1, "%s of %llu MiB refused on device %d: %llu of %llu MiB used", what, (unsigned long long)(n >> 20), dev,
              (unsigned long long)(vused(dev) >> 20), (unsigned long long)(lim >> 20));
@@ -899,11 +1087,15 @@ static int take_room(int dev, uint64_t n, const char *what) {
 
 static void give_room(int dev, uint64_t n) {
     if (dev < 0 || dev >= MAXDEV) dev = 0;
-    int slot = __atomic_load_n(&shr_me, __ATOMIC_ACQUIRE);
-    if (shr && slot >= 0 && LOAD(shr->s[slot].pid) == getpid())
-        sub_u64_atomic_clamp(&shr->s[slot].used[dev], n);
-    else if (!shr && !shr_required)
+    if (shr) {
+        if (!begin_shared_write()) return;
+        int slot = LOAD(shr_me);
+        if (slot >= 0 && LOAD(shr->s[slot].pid) == getpid())
+            sub_u64_atomic_clamp(&shr->s[slot].used[dev], n);
+        end_shared_write();
+    } else if (!shr_required) {
         sub_u64_atomic_clamp(&used_b[dev], n);
+    }
 }
 
 static int cur_dev(void) {
@@ -2503,6 +2695,134 @@ VIS nvmlReturn_t nvmlDeviceGetMemoryInfo_v2(nvmlDevice_t d, nvmlMemory_v2_t *m) 
     return r;
 }
 
+/* SM compute duty-cycle limiter (VGPU_SM_LIMIT / VGPU_COMPUTE_PCT / CUDA_DEVICE_SM_LIMIT) */
+typedef CUresult (*launch_kernel_fn)(CUfunction, unsigned int, unsigned int, unsigned int,
+                                     unsigned int, unsigned int, unsigned int,
+                                     unsigned int, CUstream, void **, void **);
+typedef CUresult (*launch_coop_fn)(CUfunction, unsigned int, unsigned int, unsigned int,
+                                   unsigned int, unsigned int, unsigned int,
+                                   unsigned int, CUstream, void **);
+typedef CUresult (*stream_sync_fn)(CUstream);
+
+static uint64_t monotonic_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+static void sleep_ns_bounded(uint64_t ns) {
+    if (ns == 0) return;
+    struct timespec req, rem;
+    req.tv_sec = (time_t)(ns / 1000000000ULL);
+    req.tv_nsec = (long)(ns % 1000000000ULL);
+    while (nanosleep(&req, &rem) == -1 && errno == EINTR) {
+        req = rem;
+    }
+}
+
+static void sm_throttle_account(CUstream stream, int is_ptsz, uint64_t t0, int pct) {
+    int sync_idx = is_ptsz ? F_cuStreamSynchronize_ptsz : F_cuStreamSynchronize;
+    stream_sync_fn sync_fn = (stream_sync_fn)real(sync_idx);
+    if (!sync_fn && is_ptsz) sync_fn = (stream_sync_fn)real(F_cuStreamSynchronize);
+
+    uint64_t now = monotonic_ns();
+    int do_sync = 0;
+    if (sync_fn) {
+        pthread_mutex_lock(&sm_mu);
+        if (sm_window_start_ns == 0) sm_window_start_ns = t0;
+        uint32_t launches = ++sm_launches;
+        uint64_t win_ns = (now > sm_window_start_ns) ? (now - sm_window_start_ns) : 0;
+        if (launches >= 8 || win_ns >= 500000ULL) {
+            do_sync = 1;
+            sm_launches = 0;
+            sm_window_start_ns = 0;
+        }
+        pthread_mutex_unlock(&sm_mu);
+    }
+
+    uint64_t t1 = now;
+    if (do_sync) {
+        (void)sync_fn(stream);
+        t1 = monotonic_ns();
+    }
+
+    uint64_t dt = (t1 > t0) ? (t1 - t0) : 0;
+    uint64_t sleep_ns = 0;
+    pthread_mutex_lock(&sm_mu);
+    sm_active_ns = add_u64_sat(sm_active_ns, dt);
+    if (sm_active_ns >= 200000ULL) {
+        uint64_t active = sm_active_ns > (UINT64_MAX / 100ULL) ? (UINT64_MAX / 100ULL) : sm_active_ns;
+        sleep_ns = (active * (uint64_t)(100 - pct)) / (uint64_t)pct;
+        if (sleep_ns > 25000000ULL) sleep_ns = 25000000ULL;
+        sm_active_ns = 0;
+        sm_launches = 0;
+        sm_window_start_ns = 0;
+    }
+    pthread_mutex_unlock(&sm_mu);
+
+    if (sleep_ns > 0) sleep_ns_bounded(sleep_ns);
+}
+
+static CUresult launch_kernel_common(int idx, int is_ptsz, CUfunction fn,
+                                     unsigned int gx, unsigned int gy, unsigned int gz,
+                                     unsigned int bx, unsigned int by, unsigned int bz,
+                                     unsigned int shmem, CUstream stream,
+                                     void **params, void **extra) {
+    init();
+    launch_kernel_fn f = (launch_kernel_fn)real(idx);
+    if (!f) return CUDA_ERROR_NOT_INITIALIZED;
+    int pct = sm_limit_pct;
+    if (__builtin_expect(pct <= 0 || pct >= 100, 1))
+        return f(fn, gx, gy, gz, bx, by, bz, shmem, stream, params, extra);
+    uint64_t t0 = monotonic_ns();
+    CUresult r = f(fn, gx, gy, gz, bx, by, bz, shmem, stream, params, extra);
+    if (r != CUDA_SUCCESS) return r;
+    sm_throttle_account(stream, is_ptsz, t0, pct);
+    return r;
+}
+
+static CUresult launch_coop_common(int idx, int is_ptsz, CUfunction fn,
+                                   unsigned int gx, unsigned int gy, unsigned int gz,
+                                   unsigned int bx, unsigned int by, unsigned int bz,
+                                   unsigned int shmem, CUstream stream,
+                                   void **params) {
+    init();
+    launch_coop_fn f = (launch_coop_fn)real(idx);
+    if (!f) return CUDA_ERROR_NOT_INITIALIZED;
+    int pct = sm_limit_pct;
+    if (__builtin_expect(pct <= 0 || pct >= 100, 1))
+        return f(fn, gx, gy, gz, bx, by, bz, shmem, stream, params);
+    uint64_t t0 = monotonic_ns();
+    CUresult r = f(fn, gx, gy, gz, bx, by, bz, shmem, stream, params);
+    if (r != CUDA_SUCCESS) return r;
+    sm_throttle_account(stream, is_ptsz, t0, pct);
+    return r;
+}
+
+VIS CUresult cuLaunchKernel(CUfunction fn, unsigned int gx, unsigned int gy, unsigned int gz,
+                            unsigned int bx, unsigned int by, unsigned int bz,
+                            unsigned int shmem, CUstream stream, void **params, void **extra) {
+    return launch_kernel_common(F_cuLaunchKernel, 0, fn, gx, gy, gz, bx, by, bz, shmem, stream, params, extra);
+}
+
+VIS CUresult cuLaunchKernel_ptsz(CUfunction fn, unsigned int gx, unsigned int gy, unsigned int gz,
+                                 unsigned int bx, unsigned int by, unsigned int bz,
+                                 unsigned int shmem, CUstream stream, void **params, void **extra) {
+    return launch_kernel_common(F_cuLaunchKernel_ptsz, 1, fn, gx, gy, gz, bx, by, bz, shmem, stream, params, extra);
+}
+
+VIS CUresult cuLaunchCooperativeKernel(CUfunction fn, unsigned int gx, unsigned int gy, unsigned int gz,
+                                       unsigned int bx, unsigned int by, unsigned int bz,
+                                       unsigned int shmem, CUstream stream, void **params) {
+    return launch_coop_common(F_cuLaunchCooperativeKernel, 0, fn, gx, gy, gz, bx, by, bz, shmem, stream, params);
+}
+
+VIS CUresult cuLaunchCooperativeKernel_ptsz(CUfunction fn, unsigned int gx, unsigned int gy, unsigned int gz,
+                                            unsigned int bx, unsigned int by, unsigned int bz,
+                                            unsigned int shmem, CUstream stream, void **params) {
+    return launch_coop_common(F_cuLaunchCooperativeKernel_ptsz, 1, fn, gx, gy, gz, bx, by, bz, shmem, stream, params);
+}
+
 /* 3-Door Interposition: cuGetProcAddress + RTLD_NEXT-hardened dlsym & dlvsym */
 static CUresult swap_proc(const char *sym, void **pfn, int ver, cuuint64_t flags, CUresult r) {
     if (r != CUDA_SUCCESS || !pfn || !*pfn || is_hook(*pfn)) return r;
@@ -2744,14 +3064,17 @@ static void free_heap_table_nodes(struct ent **tbl) {
 static void atfork_prepare(void) {
     pthread_mutex_lock(&shr_mu);
     pthread_mutex_lock(&mu);
+    pthread_mutex_lock(&sm_mu);
 }
 
 static void atfork_parent(void) {
+    pthread_mutex_unlock(&sm_mu);
     pthread_mutex_unlock(&mu);
     pthread_mutex_unlock(&shr_mu);
 }
 
 static void atfork_child(void) {
+    __atomic_store_n(&shr_writers, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&shr_me, -1, __ATOMIC_RELEASE);
     for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&used_b[d], 0, __ATOMIC_RELEASE);
 
@@ -2787,7 +3110,11 @@ static void atfork_child(void) {
     vmm_seq = 0;
     tls_cur_ctx = 0;
     tls_ctx_sp = 0;
+    sm_active_ns = 0;
+    sm_window_start_ns = 0;
+    sm_launches = 0;
 
+    pthread_mutex_unlock(&sm_mu);
     pthread_mutex_unlock(&mu);
     pthread_mutex_unlock(&shr_mu);
 
@@ -2832,6 +3159,8 @@ static struct fn F[F_N] = {
     [F_cuMemGetAllocationPropertiesFromHandle] = {"cuMemGetAllocationPropertiesFromHandle", "", 0, 0, NULL, NULL},
     [F_cuMemGetAddressRange_v2] = {"cuMemGetAddressRange_v2", "", 0, 0, NULL, NULL},
     [F_cuMemGetAddressRange] = {"cuMemGetAddressRange", "", 0, 0, NULL, NULL},
+    [F_cuStreamSynchronize] = {"cuStreamSynchronize", "", 0, 0, NULL, NULL},
+    [F_cuStreamSynchronize_ptsz] = {"cuStreamSynchronize_ptsz", "", 0, 0, NULL, NULL},
     [F_nvmlDeviceGetIndex] = {"nvmlDeviceGetIndex", "", 0, 0, NULL, NULL},
 };
 
@@ -2849,6 +3178,9 @@ static void real_init(void) {
         if (dl) dev_limit_b[d] = dl;
     }
     reserve_b = parse_size(getenv("VGPU_RESERVE"));
+    sm_limit_pct = parse_pct_1_100(getenv("VGPU_SM_LIMIT"));
+    if (!sm_limit_pct) sm_limit_pct = parse_pct_1_100(getenv("VGPU_COMPUTE_PCT"));
+    if (!sm_limit_pct) sm_limit_pct = parse_pct_1_100(getenv("CUDA_DEVICE_SM_LIMIT"));
     const char *sh = getenv("VGPU_SHARED");
     if (!sh || !*sh) sh = getenv("CUDA_DEVICE_MEMORY_SHARED_CACHE");
     if (sh && *sh && strcmp(sh, "none") && strcmp(sh, "0")) {
@@ -2860,11 +3192,18 @@ static void real_init(void) {
     for (int d = 0; d < MAXDEV; d++)
         if (dev_limit_b[d])
             vlog(1, "open-vgpu device %d cap %llu MiB", d, (unsigned long long)(dev_limit_b[d] >> 20));
+    if (sm_limit_pct > 0 && sm_limit_pct < 100)
+        vlog(1, "open-vgpu sm duty-cycle cap %d%%", sm_limit_pct);
 }
 
 VIS uint64_t openvgpu_limit_for_device(int dev) {
     init();
     return limit_for(dev);
+}
+
+VIS int openvgpu_sm_limit_pct(void) {
+    init();
+    return sm_limit_pct;
 }
 
 VIS int openvgpu_bind_real_for_test(const char *sym, void *fn) {
@@ -2892,11 +3231,24 @@ __attribute__((constructor(101))) static void vgpu_start(void) {
     init();
 }
 
+/* Preserve shr->limit across clean process exit so slice-wide OOM denial totals persist. */
 __attribute__((destructor)) static void vgpu_stop(void) {
-    int slot = __atomic_load_n(&shr_me, __ATOMIC_ACQUIRE);
-    if (shr && slot >= 0 && LOAD(shr->s[slot].pid) == getpid()) {
+    if (!shr) return;
+    /* Once the ledger PID is cleared, another process may claim the slot immediately.
+     * If a writer already has access, leave the slot for the normal dead-owner reaper. */
+    if (__atomic_fetch_or(&shr_writers, SHR_STOPPING, __ATOMIC_ACQ_REL) != 0) return;
+    int slot = LOAD(shr_me);
+    if (slot < 0 || !sh_lock()) return;
+    if (LOAD(shr->s[slot].pid) == getpid()) {
+        struct showners owners;
+        if (read_owners(&owners) == 1) {
+            owners.s[slot] = (struct showner){0};
+            (void)write_owners(&owners);
+        }
         for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&shr->s[slot].used[d], 0, __ATOMIC_RELEASE);
-        slot_lock(slot, F_UNLCK); /* before the slot is free, so its next owner can lock it */
+        __atomic_store_n(&shr->s[slot].pad, 0, __ATOMIC_RELEASE);
+        slot_lock(slot, F_UNLCK);
         __atomic_store_n(&shr->s[slot].pid, 0, __ATOMIC_RELEASE);
     }
+    sh_unlock();
 }

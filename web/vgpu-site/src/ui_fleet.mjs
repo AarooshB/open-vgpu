@@ -1,5 +1,8 @@
-// GET /fleet & GET /telemetry — Live Fractional-GPU Fleet Console & Zero-PII Telemetry Documentation
-// Pure zero-dependency ESM with strict DOM textContent rendering (zero innerHTML for fleet data) and zero external CDNs.
+// GET /fleet & GET /telemetry — Canonical Nodus Compute Light-First Fleet Console & Zero-PII Telemetry Specification
+// Built on the nodus-compute.ai (nodus-compute-hub) architectural design system:
+//   - Light-only palette (--white #fbfafa, --wash #fcfbfd, --ink #211c29, --purple #654a7d, --lav #b9a0cf, --tint #e8dbf0, --pick #eae4f6, --line #dfdae2, --quiet #625b69)
+//   - Instrument display/UI typography + JetBrains Mono Variable tabular metrics + razor-sharp 0px rectilinear geometry
+//   - Strictly safe DOM createElement + textContent rendering (zero innerHTML, zero external CDNs)
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -20,766 +23,2361 @@ export function renderFleetHTML(nonce = "") {
   return `<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
-<meta name="description" content="open-vgpu Live Fractional-GPU Fleet Console — Real-time HBM slice topology, packing density, stranded VRAM advisor, and 1-click K8s/CLI slice launcher.">
-<title>Live GPU Fleet Console · open-vgpu | Nodus Compute</title>
-<style>
-:root {
-  color-scheme: dark;
-  --bg: #07090e;
-  --bg-elev: #0d1118;
-  --bg-well: #111722;
-  --bg-hover: #172030;
-  --line: #1b2230;
-  --line-bright: #2a354a;
-  --ink: #eef2f8;
-  --ink-dim: #cbd5e1;
-  --muted: #8492a6;
-  --cyan: #38bdf8;
-  --blue: #3b82f6;
-  --violet: #8b5cf6;
-  --emerald: #10b981;
-  --amber: #f59e0b;
-  --rose: #ef4444;
-  --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --mono: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  <link rel="icon" href="/marks/nodus.svg">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#fbfafa">
+  <meta name="description" content="Nodus open-vgpu Fleet Console — Manage multi-node NVIDIA GPU fleets, inspect per-GPU fractional slices, cordon hosts, and monitor live VRAM packing.">
+  <title>Fleet Console · open-vgpu | Nodus Compute</title>
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/instrument-sans.woff2">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/inter.woff2">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/jetbrains-mono.woff2">
+  <link rel="preload" as="image" type="image/svg+xml" href="/marks/nodus.svg">
+  <style>
+@font-face {
+  font-family: Instrument;
+  src: url("/fonts/instrument-sans.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
 }
-* { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--ink); font: 13.5px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
-body {
-  background-image:
-    radial-gradient(ellipse 75% 40% at 50% -12%, rgba(56, 189, 248, 0.1), transparent 70%),
-    linear-gradient(to right, rgba(27, 34, 48, 0.28) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(27, 34, 48, 0.28) 1px, transparent 1px);
-  background-size: 100% 100%, 44px 44px, 44px 44px;
-  min-height: 100vh;
+@font-face {
+  font-family: "Inter Variable";
+  src: url("/fonts/inter.woff2") format("woff2-variations"),
+       url("/fonts/inter.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
 }
-a { color: inherit; text-decoration: none; }
-button, input, select { font: inherit; color: inherit; }
-button { cursor: pointer; }
-code, pre { font-family: var(--mono); }
-[hidden] { display: none !important; }
-.container { max-width: 1280px; margin: 0 auto; padding: 0 22px; }
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  src: url("/fonts/jetbrains-mono.woff2") format("woff2-variations"),
+       url("/fonts/jetbrains-mono.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+}
 
-/* Topbar */
-.topbar {
+:root {
+  color-scheme: light;
+  --ink: #211c29;
+  --purple: #654a7d;
+  --active: var(--purple);
+  --lav: #b9a0cf;
+  --tint: #e8dbf0;
+  --pick: #eae4f6;
+  --white: #fbfafa;
+  --wash: #fcfbfd;
+  --line: #dfdae2;
+  --quiet: #625b69;
+  --face: Instrument, Arial, sans-serif;
+  --mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --nd-font-display: Instrument, Arial, sans-serif;
+  --nd-font-sans: Instrument, "Inter Variable", Arial, sans-serif;
+  --nd-font-mono: var(--mono);
+
+  --nd-size-caption: 12px;
+  --nd-size-body: 13.5px;
+  --nd-size-heading: 15.5px;
+  --nd-size-kpi: 23px;
+  --nd-tracking-display: -0.025em;
+  --nd-tracking-ui: -0.008em;
+
+  --nd-sidebar-width: 244px;
+  --nd-sidebar-collapsed-width: 60px;
+  --nd-nav-item-height: 36px;
+  --nd-control-height: 34px;
+  --nd-control-height-sm: 30px;
+  --nd-table-header-height: 38px;
+  --nd-cell-padding-x: 18px;
+
+  --nd-bg-shell: #fbfafa;
+  --nd-bg-canvas: #ffffff;
+  --nd-bg-subtle: #f5f2f8;
+  --nd-bg-muted: #efedf3;
+  --nd-bg-hover: #f4eff8;
+  --nd-bg-selected: #eae4f6;
+  --nd-bg-nav-active: #eae4f6;
+  --nd-bg-badge: #f2eef6;
+  --nd-bg-overlay: rgba(33, 28, 41, 0.38);
+
+  --nd-surface-card: #ffffff;
+  --nd-surface-raised: #ffffff;
+  --nd-surface-sunken: #fcfbfd;
+
+  --nd-border-default: #dfdae2;
+  --nd-border-subtle: #ebe6ef;
+  --nd-border-shell: #dfdae2;
+  --nd-border-strong: #c7bcd2;
+  --nd-border-control: #c7bcd2;
+
+  --nd-text-primary: #211c29;
+  --nd-text-body: #2c2536;
+  --nd-text-secondary: #534a5d;
+  --nd-text-muted: #625b69;
+  --nd-text-faint: #8f8699;
+
+  --nd-action-primary: #211c29;
+  --nd-action-primary-hover: #654a7d;
+  --nd-action-primary-fg: #ffffff;
+  --nd-action-primary-border: #211c29;
+
+  --nd-action-secondary: #ffffff;
+  --nd-action-secondary-hover: #eae4f6;
+  --nd-action-secondary-border: #d4cbd9;
+  --nd-action-secondary-fg: #211c29;
+
+  --nd-accent: #654a7d;
+  --nd-control-accent: #654a7d;
+  --nd-focus-color: #8462c0;
+  --nd-shadow-dialog: 0 24px 64px rgba(33, 28, 41, 0.16);
+
+  --nd-radius-sm: 0px;
+  --nd-radius-md: 0px;
+  --nd-radius-lg: 0px;
+  --nd-radius-xl: 0px;
+
+  --nd-success-fg: #1f6f43;
+  --nd-success-dot: #1f6f43;
+  --nd-success-bg: #edf7f1;
+  --nd-success-border: #c9e6d4;
+
+  --nd-warning-fg: #945800;
+  --nd-warning-dot: #b45309;
+  --nd-warning-bg: #fdf5e6;
+  --nd-warning-border: #f1dcb5;
+
+  --nd-danger-fg: #a3263a;
+  --nd-danger-dot: #a3263a;
+  --nd-danger-bg: #fdecea;
+  --nd-danger-border: #f3c4ca;
+
+  --nd-neutral-dot: #8f8699;
+
+  --vram-0: #654a7d;
+  --vram-1: #211c29;
+  --vram-2: #8976ab;
+  --vram-3: #4c375e;
+  --vram-4: #b9a0cf;
+  --vram-5: #5e5468;
+  --vram-track: #efedf3;
+}
+
+*, *::before, *::after { box-sizing: border-box; border-color: var(--nd-border-default); }
+[hidden] { display: none !important; }
+::selection { background: var(--tint); color: var(--ink); }
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  font-family: var(--nd-font-sans);
+  font-size: var(--nd-size-body);
+  line-height: 20px;
+  letter-spacing: var(--nd-tracking-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--nd-text-primary);
+  background: var(--nd-bg-shell);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+p, h1, h2, h3, h4, dl, dt, dd, pre, ul, ol { margin: 0; padding: 0; }
+h1, h2, h3, h4 {
+  font-family: var(--nd-font-display);
+  font-weight: 580;
+  letter-spacing: var(--nd-tracking-display);
+  color: var(--nd-text-primary);
+}
+h1 { font-size: 18px; line-height: 1.2; }
+h2 { font-size: var(--nd-size-heading); line-height: 1.3; }
+h3, h4 { font-family: var(--nd-font-sans); font-size: var(--nd-size-body); font-weight: 580; }
+em { font-style: normal; color: var(--purple); }
+b, strong, th { font-weight: 580; }
+ul, ol { list-style: none; }
+a { color: inherit; text-decoration: none; }
+button, input, select, textarea { font: inherit; font-variant-numeric: tabular-nums; color: inherit; border-radius: 0; }
+button { cursor: pointer; background: transparent; border: 0; }
+code, pre, kbd { font-family: var(--nd-font-mono); font-size: var(--nd-size-caption); letter-spacing: 0; }
+:focus-visible { outline: 2px solid var(--nd-focus-color); outline-offset: 2px; }
+input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-accent); }
+
+.mono {
+  font-family: var(--nd-font-mono);
+  letter-spacing: 0;
+  font-size: var(--nd-size-caption);
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Light-First Nodus Console App Shell */
+.nd-app-shell {
+  display: flex;
+  min-height: 100dvh;
+  background: var(--nd-bg-shell);
+}
+
+.nd-sidebar {
+  width: var(--nd-sidebar-width);
+  flex-shrink: 0;
   position: sticky;
   top: 0;
-  z-index: 40;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  background: rgba(7, 9, 14, 0.86);
-  border-bottom: 1px solid var(--line);
+  height: 100dvh;
+  background: var(--nd-bg-canvas);
+  border-right: 1px solid var(--nd-border-shell);
+  transition: width 120ms ease-out;
+  z-index: 25;
 }
-.topbar-inner {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 0 20px;
-  min-height: 58px;
+
+@media (min-width: 768px) {
+  .nd-app-shell.rail-collapsed .nd-sidebar { width: var(--nd-sidebar-collapsed-width); }
+  .rail-collapsed .nd-sidebar .nd-rail-label,
+  .rail-collapsed .nd-sidebar .nd-nav-count,
+  .rail-collapsed .nd-sidebar .nd-rail-search-wrap { display: none; }
+  .rail-collapsed .nd-rail-top, .rail-collapsed .nd-nav-item { justify-content: center; padding-inline: 0; }
+  .controls-stack .instance-toolbar { display: none; }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.nd-rail {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 18px 12px 16px;
+}
+
+.nd-rail-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px;
+}
+
+.nd-mark-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  color: var(--ink);
+  font-family: var(--nd-font-display);
+  font-weight: 620;
+  font-size: 16.5px;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+}
+.nd-brand-slash { color: var(--purple); font-weight: 450; }
+
+.nodus-mark {
+  width: 26px;
+  height: 16px;
+  display: inline-block;
+  flex: none;
+  background: var(--ink);
+  -webkit-mask: url("/marks/nodus.svg") center / 100% auto no-repeat;
+  mask: url("/marks/nodus.svg") center / 100% auto no-repeat;
+}
+
+.mobile-brand {
+  display: none;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink);
+  font-family: var(--nd-font-display);
+  font-weight: 620;
+  font-size: 16px;
+  letter-spacing: -0.04em;
+}
+
+.nd-rail-search-wrap {
+  padding: 16px 4px 0;
+}
+
+.nd-rail-search {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--nd-border-default);
+  border-radius: 0;
+  background: var(--wash);
+  color: var(--nd-text-muted);
+  font-size: var(--nd-size-body);
+  transition: border-color 100ms ease-out, background 100ms ease-out, color 100ms ease-out;
+}
+.nd-rail-search:hover {
+  color: var(--ink);
+  background: var(--nd-bg-hover);
+  border-color: var(--nd-border-strong);
+}
+.nd-rail-search-left { display: inline-flex; align-items: center; gap: 7px; }
+.nd-rail-search svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+.nd-kbd {
+  font-family: var(--nd-font-mono);
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 0;
+  background: var(--nd-bg-canvas);
+  border: 1px solid var(--nd-border-default);
+  color: var(--nd-text-muted);
+}
+
+.nd-rail-scroll {
+  margin-top: 18px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 4px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.nd-nav-list { display: flex; flex-direction: column; gap: 2px; }
+.nd-nav-secondary {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--nd-border-default);
+}
+
+.nd-nav-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--nd-nav-item-height);
+  padding: 0 10px;
+  border-radius: 0;
+  font-size: var(--nd-size-body);
+  font-weight: 460;
+  color: var(--nd-text-secondary);
+  text-align: left;
+  transition: background 100ms ease-out, color 100ms ease-out;
+}
+.nd-nav-item svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--nd-text-muted); }
+.nd-nav-item:hover { background: var(--nd-bg-hover); color: var(--ink); }
+.nd-nav-item:hover svg { color: var(--purple); }
+.nd-nav-item[aria-current="page"] {
+  background: var(--pick);
+  color: var(--ink);
+  font-weight: 560;
+  box-shadow: inset 3px 0 var(--ink);
+}
+.nd-nav-item[aria-current="page"] svg { color: var(--purple); }
+.nd-nav-item-sm { height: 32px; color: var(--nd-text-muted); font-size: 12.5px; }
+.nd-nav-count {
+  margin-left: auto;
+  font-family: var(--nd-font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--nd-text-muted);
+}
+.nd-nav-item[aria-current="page"] .nd-nav-count { color: var(--purple); font-weight: 600; }
+
+.nd-rail-footer {
+  border-top: 1px solid var(--nd-border-shell);
+  padding: 12px 8px 0;
+  display: flex;
+  align-items: center;
+}
+
+.nd-conn-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--nd-text-secondary);
+  font-size: var(--nd-size-caption);
+  min-width: 0;
+}
+
+.nd-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--nd-neutral-dot);
+}
+.nd-conn-line[data-live="true"] .nd-dot { background: var(--nd-success-dot); }
+.nd-rail-domain {
+  font-family: var(--nd-font-mono);
+  font-size: 11px;
+  color: var(--nd-text-muted);
+}
+
+.nd-icon-btn {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0;
+  color: var(--nd-text-muted);
+}
+.nd-icon-btn svg { width: 16px; height: 16px; }
+.nd-icon-btn:hover { background: var(--nd-bg-hover); color: var(--ink); }
+
+#mobile-nav-open, .nd-mobile-close { display: none; }
+
+/* Main Console Workspace */
+.console-workspace {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--nd-bg-shell);
+}
+
+.console-header {
+  min-height: 54px;
+  padding: 8px 28px;
+  background: var(--nd-bg-canvas);
+  border-bottom: 1px solid var(--nd-border-default);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: nowrap;
+}
+
+.nd-context-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  flex-wrap: nowrap;
+}
+
+.nd-context-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+
+#fleet-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.header-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--nd-border-default);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.nd-project-select {
+  height: 32px;
+  max-width: 224px;
+  padding: 0 10px;
+  border-radius: 0;
+  border: 1px solid var(--nd-border-control);
+  background: var(--wash);
+  color: var(--ink);
+  font-family: var(--nd-font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.nd-project-select:hover { border-color: var(--purple); background: var(--nd-bg-hover); }
+
+.freshness-txt {
+  font-size: var(--nd-size-caption);
+  color: var(--nd-text-muted);
+  white-space: nowrap;
+}
+
+/* Sharp Nodus Sample Onboarding Callout Strip */
+.sample-bar {
+  background: #f8f5fb;
+  border: 1px solid #d4cbd9;
+  border-radius: 0;
+  box-shadow: inset 3px 0 var(--purple);
+  padding: 8px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
 }
-.brand-group { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
-.brand {
+.sample-bar-tag {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  font-weight: 700;
-  font-size: 15.5px;
-  letter-spacing: -0.4px;
-}
-.brand-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  background: linear-gradient(145deg, #121926, #0a0e16);
-  border: 1px solid var(--line-bright);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.mode-badge {
-  font: 650 10.5px/1 var(--mono);
-  padding: 4px 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(245, 158, 11, 0.45);
-  background: rgba(245, 158, 11, 0.12);
-  color: #fcd34d;
+  height: 24px;
+  padding: 0 9px;
+  background: var(--tint);
+  border: 1px solid #d4cbd9;
+  color: var(--ink);
+  font-family: var(--nd-font-mono);
+  font-size: 11.5px;
+  font-weight: 580;
   white-space: nowrap;
 }
-.mode-badge.live {
-  border-color: rgba(16, 185, 129, 0.5);
-  background: rgba(16, 185, 129, 0.13);
-  color: #6ee7b7;
-}
-.top-controls {
-  display: flex;
+.inline-onboard-form {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-.freshness-txt {
-  font: 500 12px/1 var(--mono);
-  color: var(--muted);
-  margin-right: 4px;
+.inline-onboard-form input {
+  width: 168px;
 }
+
+/* Main Content Area */
+.nd-page {
+  width: 100%;
+  max-width: 1248px;
+  padding: 22px 28px 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+/* Sharp Rectilinear Buttons */
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line-bright);
-  background: var(--bg-elev);
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 600;
-  transition: all 0.15s;
+  height: var(--nd-control-height);
+  padding: 0 14px;
+  border-radius: 0;
+  border: 1px solid var(--nd-action-secondary-border);
+  background: var(--nd-action-secondary);
+  color: var(--nd-action-secondary-fg);
+  font-size: var(--nd-size-body);
+  font-weight: 550;
+  white-space: nowrap;
+  transition: background 100ms ease-out, border-color 100ms ease-out, color 100ms ease-out;
+}
+.btn:hover:not(:disabled) {
+  background: var(--nd-action-secondary-hover);
+  border-color: var(--nd-border-strong);
+}
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn-sm { height: var(--nd-control-height-sm); padding: 0 12px; font-size: 12.5px; border-radius: 0; }
+.btn-xs { height: 26px; padding: 0 9px; font-size: var(--nd-size-caption); border-radius: 0; }
+
+.btn-primary {
+  background: var(--nd-action-primary);
+  border-color: var(--nd-action-primary-border);
+  color: var(--nd-action-primary-fg);
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--nd-action-primary-hover);
+  border-color: var(--nd-action-primary-hover);
+  color: var(--nd-action-primary-fg);
+}
+
+.btn-purple {
+  background: var(--purple);
+  border-color: var(--purple);
+  color: #ffffff;
+}
+.btn-purple:hover:not(:disabled) {
+  background: #4c375e;
+  border-color: #4c375e;
+  color: #ffffff;
+}
+
+.text-danger { color: var(--nd-danger-fg); }
+.text-danger:hover:not(:disabled) {
+  color: var(--nd-danger-fg);
+  border-color: var(--nd-danger-border);
+  background: var(--nd-danger-bg);
+}
+
+/* Sharp Rectilinear Inputs & Selects */
+.input, select, select.input {
+  max-width: 100%;
+  min-width: 0;
+  height: var(--nd-control-height);
+  padding: 0 10px;
+  border: 1px solid var(--nd-border-control);
+  border-radius: 0;
+  background: var(--nd-bg-canvas);
+  color: var(--nd-text-primary);
+  font-size: var(--nd-size-body);
+}
+.input-sm, select.input-sm {
+  height: var(--nd-control-height-sm);
+  border-color: var(--nd-border-default);
+  font-size: 12.5px;
+}
+.input:hover, select:hover, select.input:hover { border-color: var(--nd-border-strong); }
+.input:focus, select:focus { outline: none; border-color: var(--purple); box-shadow: 0 0 0 2px rgba(101, 74, 125, 0.16); }
+
+/* Sharp Rectilinear Semantic Status Badges */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 0;
+  font-size: 11.5px;
+  font-weight: 540;
+  border: 1px solid var(--nd-border-default);
+  background: var(--nd-bg-badge);
+  color: var(--nd-text-secondary);
   white-space: nowrap;
 }
-.btn:hover { border-color: var(--cyan); background: var(--bg-well); }
-.btn-primary {
-  background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
-  border-color: #38bdf8;
-  color: #041019;
+.chip-ok {
+  background: var(--nd-success-bg);
+  color: var(--nd-success-fg);
+  border-color: var(--nd-success-border);
 }
-.btn-primary:hover { filter: brightness(1.08); color: #041019; }
+.chip-ok::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--nd-success-dot);
+}
+.chip-warn {
+  background: var(--nd-warning-bg);
+  color: var(--nd-warning-fg);
+  border-color: var(--nd-warning-border);
+}
+.chip-warn::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--nd-warning-dot);
+}
+.chip-crit, .chip-err {
+  background: var(--nd-danger-bg);
+  color: var(--nd-danger-fg);
+  border-color: var(--nd-danger-border);
+}
+.chip-crit::before, .chip-err::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--nd-danger-dot);
+}
 
-/* Fleet Header */
-.fleet-header {
-  padding: 24px 0 16px;
+/* Transient Toast & Error Alerts */
+.toast-banner {
+  padding: 10px 16px;
+  border-radius: 0;
+  border: 1px solid var(--nd-success-border);
+  box-shadow: inset 3px 0 var(--nd-success-fg);
+  background: var(--nd-success-bg);
+  color: var(--nd-success-fg);
+  font-size: var(--nd-size-body);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.toast-banner[data-kind="warn"] {
+  border-color: var(--nd-warning-border);
+  box-shadow: inset 3px 0 var(--nd-warning-fg);
+  background: var(--nd-warning-bg);
+  color: var(--nd-warning-fg);
+}
+.toast-banner[data-kind="error"] {
+  border-color: var(--nd-danger-border);
+  box-shadow: inset 3px 0 var(--nd-danger-fg);
+  background: var(--nd-danger-bg);
+  color: var(--nd-danger-fg);
+}
+
+/* 4 Crisp KPI Cards with 13-Bar Vertical Tick Meters */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+.kpi-card {
+  background: var(--nd-surface-card);
+  border: 1px solid var(--nd-border-default);
+  border-radius: 0;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+.kpi-top {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.kpi-label {
+  font-size: var(--nd-size-caption);
+  font-weight: 540;
+  color: var(--nd-text-muted);
+}
+.kpi-val-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.kpi-value {
+  font-family: var(--nd-font-display);
+  font-size: var(--nd-size-kpi);
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.kpi-pill {
+  font-family: var(--nd-font-mono);
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--purple);
+  background: var(--nd-bg-badge);
+  border: 1px solid #d4cbd9;
+  border-radius: 0;
+  padding: 1px 7px;
+}
+.kpi-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--nd-success-dot);
+  align-self: center;
+  flex-shrink: 0;
+}
+.kpi-sub {
+  font-size: 12px;
+  color: var(--nd-text-muted);
+}
+.kpi-ticks {
   display: flex;
   align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
+  gap: 4px;
+  height: 15px;
 }
-.fleet-header h1 {
-  margin: 0;
-  font-size: clamp(22px, 3vw, 29px);
-  letter-spacing: -0.8px;
-}
-.fleet-sub {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 13px;
+.kpi-tick {
+  width: 6px;
+  height: 14px;
+  border-radius: 0;
+  background: var(--vram-track);
+  flex-shrink: 0;
 }
 
-.alert-banner {
-  margin-bottom: 16px;
-  padding: 12px 15px;
-  border-radius: 10px;
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.45);
-  color: #fecaca;
+/* View Tabs, Pool Pills & Search Toolbar */
+.controls-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.instance-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--nd-border-default);
+  flex-wrap: wrap;
+}
+.instance-segments {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+}
+.view-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 13px;
+  font-size: var(--nd-size-body);
+  font-weight: 530;
+  color: var(--nd-text-muted);
+  white-space: nowrap;
+}
+.view-tab:hover { color: var(--ink); background: var(--nd-bg-hover); }
+.view-tab[aria-selected="true"] { color: var(--ink); font-weight: 580; }
+.view-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2px solid var(--purple);
+}
+.tab-count {
+  font-family: var(--nd-font-mono);
+  font-size: 11px;
+  color: var(--nd-text-muted);
+}
+.view-tab[aria-selected="true"] .tab-count { color: var(--purple); }
+
+.filter-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
 }
-
-/* 5-Metric Executive Strip */
-.exec-strip {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 18px;
-}
-.metric-card {
-  background: var(--bg-elev);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 15px 16px;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.03);
-}
-.metric-lbl {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-.metric-val {
-  font: 700 26px/1.2 var(--mono);
-  margin: 6px 0 4px;
-  letter-spacing: -0.8px;
-  color: var(--ink);
-}
-.metric-val.cyan { color: var(--cyan); }
-.metric-val.emerald { color: var(--emerald); }
-.metric-val.amber { color: var(--amber); }
-.metric-val.violet { color: #c4b5fd; }
-.metric-sub { font-size: 11.5px; color: var(--muted); }
-
-/* Nodus Fabric Stranded-VRAM Advisor Banner */
-.advisor-banner {
-  margin-bottom: 20px;
-  padding: 14px 18px;
-  border-radius: 12px;
-  background: linear-gradient(90deg, rgba(139, 92, 246, 0.14) 0%, rgba(56, 189, 248, 0.08) 100%);
-  border: 1px solid rgba(139, 92, 246, 0.45);
+.pool-pills {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
   flex-wrap: wrap;
+  gap: 6px;
 }
-.advisor-title {
-  font-weight: 700;
-  font-size: 13.5px;
-  color: #ddd6fe;
-  margin-bottom: 3px;
-}
-.advisor-desc {
-  font-size: 12.5px;
-  color: var(--ink-dim);
-}
-
-/* Filter Toolbar */
-.filter-bar {
-  display: flex;
+.pool-pill {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 18px 0 14px;
-  flex-wrap: wrap;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 0;
+  border: 1px solid #d4cbd9;
+  background: var(--nd-bg-canvas);
+  color: var(--nd-text-secondary);
+  font-size: 12px;
+  transition: background 100ms ease-out, border-color 100ms ease-out, color 100ms ease-out;
 }
-.filter-bar h2 {
-  margin: 0;
-  font-size: 17px;
-  letter-spacing: -0.3px;
+.pool-pill:hover { background: var(--nd-bg-hover); border-color: var(--nd-border-strong); color: var(--ink); }
+.pool-pill[data-active="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
 }
+.pool-count {
+  font-family: var(--nd-font-mono);
+  font-size: 11px;
+  color: var(--nd-text-muted);
+}
+.pool-pill[data-active="true"] .pool-count { color: #d6bfe7; }
 .filter-inputs {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-.input-ctrl {
-  background: var(--bg-elev);
-  border: 1px solid var(--line-bright);
-  border-radius: 8px;
-  padding: 7px 11px;
-  font-size: 12.5px;
-  color: var(--ink);
-  min-width: 210px;
+#fleet-search { width: 196px; }
+
+/* Panels & Expandable Data Table */
+.panel {
+  background: var(--nd-surface-card);
+  border: 1px solid var(--nd-border-default);
+  border-radius: 0;
+  padding: 18px 20px;
+  min-width: 0;
 }
-.select-ctrl {
-  background: var(--bg-elev);
-  border: 1px solid var(--line-bright);
-  border-radius: 8px;
-  padding: 7px 10px;
+.panel-tight {
+  padding: 0;
+  overflow-x: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+  border-radius: 0;
+  border: 1px solid var(--nd-border-default);
+  background: var(--nd-surface-card);
+}
+.panel-tight:focus { outline: none; }
+
+table.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--nd-size-body);
+}
+.data-table th {
+  height: 36px;
+  padding: 0 16px;
+  text-align: left;
+  vertical-align: middle;
+  font-size: 11.5px;
+  font-weight: 560;
+  color: var(--nd-text-muted);
+  background: var(--nd-bg-muted);
+  border-bottom: 1px solid var(--nd-border-default);
+  white-space: nowrap;
+}
+.data-table td {
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--nd-border-subtle);
+  vertical-align: middle;
+  color: var(--nd-text-secondary);
+  white-space: nowrap;
+}
+.data-table td.detail-cell {
+  white-space: normal;
+  max-width: 420px;
+}
+.data-table td strong { color: var(--ink); font-weight: 560; }
+.data-table tr:last-child td { border-bottom: 0; }
+.gpu-parent-row { background: var(--nd-bg-canvas); cursor: pointer; transition: background 100ms ease-out; }
+.gpu-parent-row:hover { background: var(--nd-bg-hover); }
+.gpu-parent-row:focus-visible { outline: none; box-shadow: inset 3px 0 var(--purple); background: var(--nd-bg-hover); }
+.gpu-parent-row[aria-expanded="true"] { background: var(--wash); }
+.gpu-parent-row[aria-expanded="true"] .row-chevron { color: var(--purple); }
+
+.gpu-row-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.row-chevron {
+  width: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--nd-text-muted);
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+.mono-title {
+  font-family: var(--nd-font-mono);
   font-size: 12.5px;
+  font-weight: 550;
   color: var(--ink);
+}
+.cell-muted {
+  font-family: var(--nd-font-mono);
+  font-size: 12px;
+  color: var(--nd-text-muted);
+}
+.row-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  background: var(--nd-bg-subtle);
+  border: 1px solid var(--nd-border-default);
+  font-family: var(--nd-font-mono);
+  font-size: 10.5px;
+  font-weight: 560;
+  color: var(--purple);
 }
 
-/* Node & GPU Cards */
-.nodes-stack {
+/* Nested Child Slice Rows with Left Plum Hierarchy Guide */
+tr.slice-child-row {
+  background: #faf8fc;
+  box-shadow: inset 3px 0 #cbbdd7;
+}
+tr.slice-child-row td {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  font-size: 12px;
+}
+.slice-child-indent {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 22px;
+  white-space: nowrap;
+}
+.slice-color-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.slice-owner-muted {
+  display: inline-block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  color: var(--nd-text-muted);
+  font-family: var(--nd-font-mono);
+  font-size: 11.5px;
+}
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.num-col { text-align: right !important; }
+.num-cell { text-align: right; white-space: nowrap; color: var(--nd-text-body); }
+.action-col { text-align: right !important; white-space: nowrap; width: 1%; }
+.empty-cell { text-align: center; padding: 28px 20px !important; color: var(--nd-text-muted); }
+
+/* Inline Horizontal Segmented Nodus VRAM Bar (SkyPilot/Nodus density meter) */
+.vram-inline {
   display: flex;
-  flex-direction: column;
-  gap: 18px;
-  margin-bottom: 30px;
+  align-items: center;
+  gap: 12px;
+  min-width: 210px;
 }
-.node-block {
-  background: rgba(13, 17, 24, 0.72);
-  border: 1px solid var(--line-bright);
-  border-radius: 14px;
-  padding: 16px;
+.vram-inline .vram-track {
+  width: 128px;
+  flex-shrink: 0;
 }
-.node-head {
+.vram-ratio {
+  font-family: var(--nd-font-mono);
+  font-size: 12px;
+  font-weight: 540;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.vram-track, .silicon-bar {
+  display: flex;
+  height: 8px;
+  width: 100%;
+  border-radius: 0;
+  background: var(--vram-track);
+  border: 1px solid #d4cbd9;
+  overflow: hidden;
+  gap: 1px;
+}
+.vram-seg, .silicon-seg {
+  height: 100%;
+  min-width: 3px;
+  border-radius: 0;
+}
+
+/* Host Nodes & Silicon Cards */
+.nodes-stack { display: flex; flex-direction: column; gap: 16px; }
+.node-card {
+  border: 1px solid var(--nd-border-default);
+  border-radius: 0;
+  background: var(--nd-surface-card);
+  overflow: hidden;
+}
+.node-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 14px;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--nd-border-default);
+  background: var(--nd-bg-muted);
   flex-wrap: wrap;
 }
-.node-title-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex-wrap: wrap;
-}
-.status-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--emerald);
-  box-shadow: 0 0 8px var(--emerald);
-}
-.status-dot.offline {
-  background: var(--muted);
-  box-shadow: none;
-}
-.node-hostname {
-  font: 700 14.5px/1.2 var(--mono);
-  color: var(--ink);
-}
-.chip {
-  font: 600 11px/1 var(--mono);
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: var(--bg-well);
-  border: 1px solid var(--line-bright);
-  color: var(--ink-dim);
-}
-.chip.fabric {
-  border-color: rgba(139, 92, 246, 0.5);
-  background: rgba(139, 92, 246, 0.15);
-  color: #ddd6fe;
-}
-.chip.denials {
-  border-color: rgba(16, 185, 129, 0.4);
-  background: rgba(16, 185, 129, 0.1);
-  color: #6ee7b7;
-}
-
-.gpu-grid {
+.node-head-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.node-head-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.gpu-cards-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   gap: 14px;
+  padding: 16px 18px;
 }
-.gpu-card {
-  background: var(--bg-elev);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 15px;
+.gpu-tile {
+  border: 1px solid var(--nd-border-default);
+  border-radius: 0;
+  padding: 14px;
+  background: var(--wash);
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 10px;
 }
-.gpu-top {
+.gpu-tile-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
 }
-.gpu-name {
-  font-weight: 700;
-  font-size: 13.5px;
-  color: var(--ink);
-}
-.gpu-meta {
-  font: 500 11px/1.4 var(--mono);
-  color: var(--muted);
-  margin-top: 2px;
-}
-.health-badge {
-  font: 700 10px/1 var(--mono);
-  padding: 4px 7px;
-  border-radius: 5px;
-  background: rgba(16, 185, 129, 0.13);
-  border: 1px solid rgba(16, 185, 129, 0.45);
-  color: var(--emerald);
-  white-space: nowrap;
-}
-.health-badge.quarantined {
-  background: rgba(239, 68, 68, 0.14);
-  border-color: rgba(239, 68, 68, 0.5);
-  color: #fca5a5;
+.legend-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+.legend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 7px;
+  border-radius: 0;
+  background: var(--nd-bg-canvas);
+  border: 1px solid var(--nd-border-default);
+  font-family: var(--nd-font-mono);
+  font-size: 11.5px;
+  color: var(--nd-text-secondary);
 }
 
-.bar-label-row {
-  display: flex;
-  justify-content: space-between;
-  font: 600 11.5px/1 var(--mono);
-  color: var(--ink-dim);
+/* Enrollment, Keys & Settings View */
+.enroll-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr);
+  gap: 18px;
+  align-items: start;
 }
-.seg-bar {
-  height: 28px;
-  border-radius: 7px;
-  background: #080b11;
-  border: 1px solid var(--line-bright);
+.snippet-tabs {
   display: flex;
-  overflow: hidden;
+  gap: 6px;
+  margin: 12px 0 10px;
+  flex-wrap: wrap;
 }
-.seg-item {
-  height: 100%;
-  border-right: 1px solid rgba(7, 9, 14, 0.7);
-  cursor: pointer;
+.code-well {
+  background: var(--nd-bg-subtle);
+  border: 1px solid #d4cbd9;
+  border-radius: 0;
+  padding: 12px 14px;
+  font: 12px/1.55 var(--nd-font-mono);
+  color: var(--ink);
+  overflow-x: auto;
+  white-space: pre;
+}
+.key-row {
   display: flex;
   align-items: center;
-  justify-content: center;
-  font: 700 10px/1 var(--mono);
-  color: #041019;
-  overflow: hidden;
-  white-space: nowrap;
-  transition: filter 0.15s;
+  gap: 8px;
+  margin-top: 6px;
 }
-.seg-item:hover, .seg-item.selected {
-  filter: brightness(1.2);
-  box-shadow: inset 0 0 0 2px #ffffff;
-}
-.sm-mini-bar {
-  height: 8px;
-  border-radius: 999px;
-  background: #080b11;
-  border: 1px solid var(--line);
-  overflow: hidden;
-  position: relative;
-}
-.sm-mini-fill {
-  height: 100%;
-  background: linear-gradient(90deg, var(--cyan), var(--violet));
-}
-
-.slice-inspector {
-  background: #080b11;
-  border: 1px solid var(--line-bright);
-  border-radius: 8px;
-  padding: 9px 11px;
-  font-size: 11.5px;
+.key-row input { flex: 1; }
+.field-stack {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-}
-.inspector-top {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  font-family: var(--mono);
-  font-weight: 650;
-  color: var(--cyan);
-}
-.inspector-meta {
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: 11px;
+  gap: 5px;
+  font-size: var(--nd-size-caption);
+  font-weight: 540;
+  color: var(--nd-text-secondary);
 }
 
-.gpu-footer {
+/* Progressive Disclosures */
+.nd-disclosure {
+  border: 1px solid var(--nd-border-default);
+  border-radius: 0;
+  background: var(--wash);
+}
+.nd-disclosure > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 10px 14px;
+  font-size: var(--nd-size-caption);
+  font-weight: 560;
+  color: var(--ink);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-top: 4px;
-  flex-wrap: wrap;
 }
-.telemetry-pills {
-  display: flex;
-  gap: 8px;
-  font: 500 11px/1 var(--mono);
-  color: var(--muted);
-  flex-wrap: wrap;
-}
-.btn-new-slice {
-  background: rgba(56, 189, 248, 0.1);
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  color: var(--cyan);
-  border-radius: 7px;
-  padding: 5px 10px;
-  font-size: 11.5px;
-  font-weight: 650;
-}
-.btn-new-slice:hover {
-  background: rgba(56, 189, 248, 0.2);
-  border-color: var(--cyan);
-  color: #fff;
-}
+.nd-disclosure > summary::-webkit-details-marker { display: none; }
+.nd-disclosure > summary::after { content: "+"; color: var(--purple); font-size: 14px; }
+.nd-disclosure[open] > summary { border-bottom: 1px solid var(--nd-border-default); }
+.nd-disclosure[open] > summary::after { content: "−"; }
+.disclosure-body { padding: 12px 14px; }
 
-/* Active Slices Table */
-.table-shell {
-  background: var(--bg-elev);
-  border: 1px solid var(--line-bright);
-  border-radius: 14px;
-  overflow-x: auto;
-  margin-bottom: 44px;
+/* Native Modal Dialogs */
+dialog.nd-dialog {
+  padding: 0;
+  border: 1px solid #c7bcd2;
+  border-radius: 0;
+  background: var(--nd-surface-raised);
+  color: var(--ink);
+  box-shadow: var(--nd-shadow-dialog);
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
 }
-table.slices-tbl {
-  width: 100%;
-  border-collapse: collapse;
-  min-width: 760px;
-  font-size: 12.5px;
+dialog.nd-dialog:modal { overscroll-behavior: contain; }
+dialog.nd-dialog::backdrop {
+  background: var(--nd-bg-overlay);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
-.slices-tbl th, .slices-tbl td {
-  padding: 11px 14px;
-  text-align: left;
-  border-bottom: 1px solid var(--line);
-}
-.slices-tbl thead th {
-  background: rgba(7, 9, 14, 0.8);
-  font: 650 11px/1 var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--muted);
-}
-.slices-tbl tbody tr:hover { background: rgba(255,255,255,0.02); }
-.slices-tbl tbody tr:last-child td { border-bottom: none; }
-
-/* Modals / Drawers */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  background: rgba(3, 5, 9, 0.78);
-  backdrop-filter: blur(6px);
+.dialog-inner {
+  padding: 20px 22px;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-.modal-card {
-  width: 100%;
-  max-width: 620px;
-  background: var(--bg-elev);
-  border: 1px solid var(--line-bright);
-  border-radius: 16px;
-  padding: 22px;
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.7);
-  max-height: 92vh;
-  overflow-y: auto;
+  flex-direction: column;
+  gap: 14px;
 }
 .modal-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+.modal-head h2 { font-size: var(--nd-size-heading); }
+.form-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--nd-border-default);
+}
+
+/* Cmd+K Command Palette */
+dialog.cmdk-modal {
+  width: min(520px, calc(100vw - 24px));
+  margin: 12vh auto auto;
+}
+.cmdk-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--nd-border-default);
+  background: var(--wash);
+  color: var(--nd-text-muted);
+}
+.cmdk-input {
+  width: 100%;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  font-size: var(--nd-size-body);
+  color: var(--ink);
+}
+.cmdk-input:focus { outline: none; }
+.cmdk-list { max-height: 320px; overflow-y: auto; padding: 6px; }
+.cmdk-item {
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-radius: 0;
+  font-size: var(--nd-size-body);
+  color: var(--nd-text-secondary);
+}
+.cmdk-item:hover {
+  background: var(--pick);
+  color: var(--ink);
+  box-shadow: inset 3px 0 var(--purple);
+}
+.cmdk-item-hint { font-family: var(--nd-font-mono); font-size: 11px; color: var(--nd-text-muted); }
+
+/* Canonical Nodus Sharp Range Sliders (Modern Web Guidance) */
+input[type="range"].nd-range {
+  --range-pct: 25%;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-height: 26px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+input[type="range"].nd-range:focus-visible {
+  outline: 2px solid var(--nd-focus-color);
+  outline-offset: 3px;
+}
+input[type="range"].nd-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border: 1px solid #c7bcd2;
+  border-radius: 0;
+  background: linear-gradient(90deg, var(--purple) 0%, var(--purple) var(--range-pct), var(--vram-track) var(--range-pct), var(--vram-track) 100%);
+}
+input[type="range"].nd-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 0;
+  background: var(--ink);
+  border: 1px solid #ffffff;
+  box-shadow: 0 0 0 1px var(--ink);
+  transition: background 100ms ease-out;
+}
+input[type="range"].nd-range:hover::-webkit-slider-thumb {
+  background: var(--purple);
+  box-shadow: 0 0 0 1px var(--purple);
+}
+input[type="range"].nd-range::-moz-range-track {
+  height: 6px;
+  border: 1px solid #c7bcd2;
+  border-radius: 0;
+  background: var(--vram-track);
+}
+input[type="range"].nd-range::-moz-range-progress {
+  height: 6px;
+  background: var(--purple);
+}
+input[type="range"].nd-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 0;
+  background: var(--ink);
+  border: 1px solid #ffffff;
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+/* Syntax-Colored & Linted Code Containers */
+.nd-code-box {
+  border: 1px solid #d4cbd9;
+  background: #f8fafc;
+  border-radius: 0;
+}
+.nd-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  background: #f1f5f9;
+  border-bottom: 1px solid #e2e8f0;
+  font-family: var(--nd-font-mono);
+  font-size: 11px;
+  color: var(--nd-text-muted);
+}
+.nd-code-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.nd-lint-chip {
+  color: var(--nd-success-fg);
+  font-weight: 560;
+}
+.nd-lint-chip[data-valid="false"] {
+  color: var(--nd-danger-fg);
+}
+.nd-code-box .code-well {
+  border: 0;
+  background: #f8fafc;
+  margin: 0;
+}
+.tok-kw { color: #7c3aed; font-weight: 560; }
+.tok-fn { color: #2563eb; }
+.tok-type { color: #0f766e; }
+.tok-str { color: #15803d; }
+.tok-num { color: #c2410c; }
+.tok-key { color: #0369a1; font-weight: 540; }
+.tok-flag { color: #4f46e5; }
+.tok-env { color: #b45309; }
+.tok-cmt { color: #64748b; }
+
+/* Simulated Node Notice Bar */
+.sim-notice-bar {
+  background: var(--nd-warning-bg);
+  border: 1px solid var(--nd-warning-border);
+  box-shadow: inset 3px 0 var(--nd-warning-dot);
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--nd-warning-fg);
+}
+
+/* Auto-Slicing Policy Studio & Real-Time GPU Bars */
+.preset-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
   margin-bottom: 14px;
 }
-.modal-head h3 { margin: 0; font-size: 18px; }
-.close-btn {
-  background: var(--bg-well);
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  width: 30px;
-  height: 30px;
-  font-size: 16px;
-  color: var(--muted);
+.policy-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.25fr);
+  gap: 16px;
+  align-items: start;
 }
-.close-btn:hover { color: var(--ink); border-color: var(--line-bright); }
-.code-well {
-  background: #080b11;
-  border: 1px solid var(--line-bright);
-  border-radius: 10px;
+.live-preview-box {
+  border: 1px solid #d4cbd9;
+  background: var(--wash);
   padding: 12px 14px;
-  font: 12px/1.55 var(--mono);
-  color: #dbe6f5;
-  overflow-x: auto;
-  white-space: pre;
-  margin: 8px 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.live-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.live-bar-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+.live-gpu-bar {
+  display: flex;
+  height: 12px;
+  width: 100%;
+  background: var(--vram-track);
+  border: 1px solid #c7bcd2;
+  overflow: hidden;
+  gap: 1px;
+}
+.live-gpu-seg {
+  height: 100%;
+  min-width: 2px;
+  transition: width 40ms linear;
+}
+.live-gpu-seg-proposed {
+  background: repeating-linear-gradient(
+    -45deg,
+    #654a7d,
+    #654a7d 5px,
+    #8976ab 5px,
+    #8976ab 10px
+  );
+  box-shadow: inset 0 0 0 1px #211c29;
+}
+.live-gpu-seg-headroom {
+  background: #d4cbd9;
+}
+.live-gpu-seg-over {
+  background: var(--nd-danger-dot);
+}
+.launcher-hint {
+  font-size: 11.5px;
+  color: var(--nd-text-muted);
+  padding: 6px 10px;
+  border: 1px solid var(--nd-border-default);
+  background: var(--nd-bg-subtle);
+}
+.launcher-hint[data-kind="warn"] {
+  background: var(--nd-warning-bg);
+  border-color: var(--nd-warning-border);
+  color: var(--nd-warning-fg);
+}
+.launcher-hint[data-kind="error"] {
+  background: var(--nd-danger-bg);
+  border-color: var(--nd-danger-border);
+  color: var(--nd-danger-fg);
 }
 
-@media (max-width: 1024px) {
-  .gpu-grid { grid-template-columns: 1fr; }
-  .freshness-txt { display: none; }
+@container (width < 660px) {
+  .data-table, .data-table thead, .data-table tbody, .data-table tr, .data-table th, .data-table td {
+    display: block;
+  }
+  .data-table thead { display: none; }
+  .data-table tbody tr {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--nd-border-default);
+  }
+  .data-table tbody tr td {
+    padding: 4px 0;
+    border-bottom: 0;
+    text-align: left !important;
+    white-space: normal;
+  }
+  .data-table tbody tr td[data-label]::before {
+    content: attr(data-label) ": ";
+    font-weight: 560;
+    color: var(--nd-text-muted);
+  }
+  .vram-inline { min-width: 0; }
+  .slice-child-indent { padding-left: 8px; }
 }
-@media (max-width: 860px) {
-  .exec-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+@media (max-width: 1040px) {
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .enroll-grid, .policy-grid { grid-template-columns: 1fr; }
+  .console-header { flex-wrap: wrap; }
 }
-@media (max-width: 640px) {
-  .container, .topbar-inner { padding: 0 14px; }
-  .exec-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
-  .metric-val { font-size: 21px; }
-  .input-ctrl { min-width: 0; width: 100%; }
+
+@media (max-width: 767px) {
+  #mobile-nav-open, .nd-mobile-close { display: inline-flex; }
+  .nd-mobile-close { margin-left: auto; }
+  .nd-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: 244px;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 160ms ease-out;
+    z-index: 60;
+  }
+  .nd-app-shell.mobile-nav-open .nd-sidebar { transform: translateX(0); visibility: visible; }
+  .nd-collapse-btn, .header-sep, .freshness-txt, #cluster-mode-badge { display: none; }
+  .mobile-brand { display: inline-flex; }
+  .console-header { padding: 10px 16px; flex-wrap: wrap; }
+  .nd-context-left, .nd-context-right { flex-wrap: wrap; }
+  .nd-project-select { max-width: 170px; }
+  .nd-page { padding: 18px 16px 48px; }
+  .kpi-grid { grid-template-columns: 1fr; }
+  .form-two-col { grid-template-columns: 1fr; }
+  #fleet-search { width: 100%; }
   .filter-inputs { width: 100%; }
 }
-</style>
+  </style>
 </head>
 <body>
-<header class="topbar">
-  <div class="topbar-inner">
-    <div class="brand-group">
-      <a href="/" class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 100 100" fill="none">
-            <path d="M14 50H86" stroke="#eef2f8" stroke-width="8" stroke-linecap="round"/>
-            <circle cx="50" cy="50" r="15" fill="#0d1118" stroke="#38bdf8" stroke-width="8"/>
-          </svg>
-        </span>
-        <span>open-vgpu</span>
-        <span style="color:var(--muted);font-weight:500">/ fleet</span>
-      </a>
-      <span class="mode-badge" id="cluster-mode-badge">DEMO CLUSTER · 3 Nodes · 8 GPUs · 23 Fractional Slices</span>
-    </div>
+  <div class="nd-app-shell" id="nd-app-shell">
+    <aside class="nd-sidebar" id="nd-sidebar">
+      <nav aria-label="Main" class="nd-rail">
+        <div class="nd-rail-top">
+          <a href="/" class="nd-mark-link" aria-label="Nodus Compute open-vgpu home">
+            <span class="nodus-mark" aria-hidden="true"></span>
+            <span class="nd-rail-label">Nodus <span class="nd-brand-slash">/</span> open-vgpu</span>
+          </a>
+          <button type="button" class="nd-icon-btn nd-mobile-close" id="mobile-nav-close" aria-label="Close navigation">×</button>
+        </div>
 
-    <div class="top-controls">
-      <span class="freshness-txt" id="freshness-indicator">Demo preview</span>
-      <button type="button" class="btn" id="toggle-poll-btn" hidden>Pause (5s)</button>
-      <button type="button" class="btn" id="refresh-now-btn">Refresh</button>
-      <button type="button" class="btn btn-primary" id="open-link-modal-btn">Link Your GPUs (open-vgpu link)</button>
-      <a class="btn" href="/telemetry">Privacy</a>
+        <div class="nd-rail-search-wrap">
+          <button type="button" class="nd-rail-search" id="open-cmdk-btn" aria-label="Search fleet or run action">
+            <span class="nd-rail-search-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <span>Search</span>
+            </span>
+            <kbd class="nd-kbd">⌘K</kbd>
+          </button>
+        </div>
+
+        <div class="nd-rail-scroll">
+          <ul class="nd-nav-list" aria-label="Fleet views">
+            <li>
+              <button type="button" class="nd-nav-item" id="nav-gpus" aria-current="page" title="GPUs">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="4" width="18" height="6"/><rect x="3" y="14" width="18" height="6"/><circle cx="7" cy="7" r="1"/><circle cx="7" cy="17" r="1"/></svg>
+                <span class="nd-rail-label">GPUs</span>
+                <span class="nd-nav-count" id="nav-count-gpus">8</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="nd-nav-item" id="nav-workloads" title="Workloads">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="5" width="18" height="14"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>
+                <span class="nd-rail-label">Workloads</span>
+                <span class="nd-nav-count" id="nav-count-slices">23</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="nd-nav-item" id="nav-policy" title="Auto-Slicing">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4 7h10M18 7h2M4 12h4m4 0h8M4 17h12m4 0h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg>
+                <span class="nd-rail-label">Auto-Slicing</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="nd-nav-item" id="nav-topology" title="Nodes">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4"/><rect x="10" y="10" width="4" height="4"/></svg>
+                <span class="nd-rail-label">Nodes</span>
+                <span class="nd-nav-count" id="nav-count-nodes">3</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="nd-nav-item" id="nav-enroll" title="Enroll">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M15 7a4 4 0 1 0-4 4l-6 6v3h3l2-2v-2h2l2.1-2.1A4 4 0 0 0 15 7Z"/></svg>
+                <span class="nd-rail-label">Enroll</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="nd-nav-item" id="nav-events" title="Events">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg>
+                <span class="nd-rail-label">Events</span>
+                <span class="nd-nav-count" id="nav-count-events">0</span>
+              </button>
+            </li>
+          </ul>
+
+          <div class="nd-nav-secondary">
+            <ul class="nd-nav-list" aria-label="Resources">
+              <li>
+                <a class="nd-nav-item nd-nav-item-sm" href="/#slicer" title="Slicer">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20H15.5v-6h-7v6H3z"/></svg>
+                  <span class="nd-rail-label">Slicer</span>
+                </a>
+              </li>
+              <li>
+                <a class="nd-nav-item nd-nav-item-sm" href="/guides" title="Guides">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4 3h16v18H4z"/><path d="M8 7h8M8 11h8"/></svg>
+                  <span class="nd-rail-label">Guides</span>
+                </a>
+              </li>
+              <li>
+                <a class="nd-nav-item nd-nav-item-sm" href="/telemetry" title="Privacy">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3 4 7v6c0 5 3.4 7.8 8 9 4.6-1.2 8-4 8-9V7z"/></svg>
+                  <span class="nd-rail-label">Privacy</span>
+                </a>
+              </li>
+              <li>
+                <a class="nd-nav-item nd-nav-item-sm" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer" title="GitHub">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="m8 9-4 3 4 3m8-6 4 3-4 3M14 4l-4 16"/></svg>
+                  <span class="nd-rail-label">GitHub</span>
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="nd-rail-footer">
+          <span class="nd-conn-line" id="rail-conn-line" data-live="false">
+            <span class="nd-dot" aria-hidden="true"></span>
+            <span class="nd-rail-label" id="rail-conn-label">Preview</span>
+          </span>
+        </div>
+      </nav>
+    </aside>
+
+    <div class="console-workspace">
+      <header class="console-header">
+        <div class="nd-context-left">
+          <button type="button" class="nd-icon-btn" id="mobile-nav-open" aria-label="Open navigation" aria-controls="nd-sidebar" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <button type="button" class="nd-icon-btn nd-collapse-btn" id="collapse-rail-btn" aria-controls="nd-sidebar" aria-expanded="true" title="Toggle sidebar" aria-label="Toggle sidebar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="18" height="18"/><path d="M9 3v18"/></svg>
+          </button>
+          <a class="mobile-brand" href="/" aria-label="Nodus home"><span class="nodus-mark" aria-hidden="true"></span><span>Nodus</span></a>
+          <h1 id="fleet-title" class="visually-hidden">Sample GPU Fleet</h1>
+          <select id="fleet-workspace-select" class="nd-project-select" aria-label="Switch fleet workspace">
+            <option value="__sample__">Sample Fleet</option>
+          </select>
+          <span class="chip" id="cluster-mode-badge">Preview</span>
+        </div>
+
+        <div class="nd-context-right">
+          <span class="freshness-txt" id="freshness-indicator" hidden>Preview</span>
+          <button type="button" class="btn btn-sm" id="toggle-poll-btn" hidden>Pause</button>
+          <button type="button" class="btn btn-sm" id="refresh-now-btn" hidden>Refresh</button>
+          <button type="button" class="btn btn-sm" id="copy-share-link-btn" hidden>Share</button>
+          <button type="button" class="btn btn-sm" id="open-link-modal-btn">Connect</button>
+          <button type="button" class="btn btn-sm btn-primary" id="open-new-slice-btn" aria-label="+ New Slice on GPU">+ New Slice</button>
+        </div>
+      </header>
+
+      <main id="main" class="nd-page">
+        <!-- Sample Preview Callout Strip -->
+        <div class="sample-bar" id="sample-onboarding-bar" aria-label="Create your live GPU fleet">
+          <span class="sample-bar-tag" id="sample-bar-badge">Sample Fleet</span>
+          <form class="inline-onboard-form" id="quick-create-fleet-form">
+            <input type="text" class="input input-sm" id="quick-fleet-name" placeholder="prod-gpu-fleet" maxlength="80" aria-label="New fleet name">
+            <button type="submit" class="btn btn-sm btn-purple" id="quick-create-fleet-btn">Create Live Fleet</button>
+          </form>
+        </div>
+
+        <!-- Status / Toast Feedback Banner -->
+        <div class="toast-banner" id="toast-feedback" role="status" aria-live="polite" hidden>
+          <span id="toast-feedback-text"></span>
+          <button type="button" class="btn btn-xs" id="dismiss-toast-btn">Dismiss</button>
+        </div>
+
+        <!-- Error / Rejected Credential Banner -->
+        <div class="toast-banner" data-kind="error" id="error-banner" role="alert" hidden>
+          <span id="error-banner-text"></span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-xs" id="retry-key-btn">Connect</button>
+            <button type="button" class="btn btn-xs" id="fallback-demo-btn">Sample Fleet</button>
+          </div>
+        </div>
+
+        <!-- Simulated Host Transparency Strip (shown only when simulated test nodes exist in Live mode) -->
+        <div class="sim-notice-bar" id="simulated-fleet-bar" hidden>
+          <span id="simulated-fleet-text">Simulated test host active · No physical GPU daemon connected</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-xs" id="remove-simulated-btn">Remove Simulated</button>
+            <button type="button" class="btn btn-xs btn-primary" id="connect-real-gpu-btn">Connect Real GPU</button>
+          </div>
+        </div>
+
+        <!-- Zero-Node Live Fleet Quickstart Card -->
+        <section class="panel" id="empty-fleet-quickstart" hidden>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+            <h2>Connect a GPU host</h2>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="btn btn-xs" id="empty-sample-preview-btn">Sample Preview</button>
+              <button type="button" class="btn btn-xs" id="seed-test-node-btn">Simulate Node</button>
+              <button type="button" class="btn btn-xs" id="empty-view-all-enroll-btn">All Methods</button>
+            </div>
+          </div>
+          <div class="nd-code-box">
+            <div class="nd-code-head">
+              <span class="nd-code-meta"><span>Shell</span><span class="nd-lint-chip" id="empty-install-lint">✓ Verified</span></span>
+              <button type="button" class="btn btn-xs btn-primary" id="copy-empty-install-btn">Copy</button>
+            </div>
+            <pre class="code-well" id="empty-install-snippet">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh &amp;&amp; open-vgpu link --daemon --token ovgpu_wt_YOUR_FLEET_TOKEN</pre>
+          </div>
+        </section>
+
+        <!-- 4 KPI Cards with 13-Bar Vertical Tick Utilization Meters -->
+        <section class="kpi-grid" aria-label="Fleet capacity summary">
+          <article class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">VRAM</span>
+              <strong class="kpi-value" id="m-vram">—</strong>
+            </div>
+            <div class="kpi-ticks" id="ticks-vram" aria-hidden="true"></div>
+          </article>
+
+          <article class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">GPUs</span>
+              <strong class="kpi-value" id="m-gpus">—</strong>
+            </div>
+            <div class="kpi-ticks" id="ticks-gpus" aria-hidden="true"></div>
+          </article>
+
+          <article class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Slices</span>
+              <div class="kpi-val-row">
+                <strong class="kpi-value" id="m-slices">—</strong>
+                <span class="kpi-pill" id="m-density">—</span>
+              </div>
+            </div>
+            <div class="kpi-ticks" id="ticks-slices" aria-hidden="true"></div>
+          </article>
+
+          <article class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Nodes</span>
+              <div class="kpi-val-row">
+                <span class="kpi-live-dot" id="m-nodes-dot" aria-hidden="true"></span>
+                <strong class="kpi-value" id="m-nodes">—</strong>
+              </div>
+            </div>
+            <div class="kpi-ticks" id="ticks-nodes" aria-hidden="true"></div>
+          </article>
+        </section>
+
+        <!-- Mobile View Tabs & Accelerator Pool Filter Bar -->
+        <div class="controls-stack">
+          <div class="instance-toolbar">
+            <div class="instance-segments" role="tablist" aria-label="Fleet views">
+              <button type="button" role="tab" class="view-tab" id="tab-gpus" aria-selected="true">
+                GPUs <span class="tab-count" id="tab-count-gpus">8</span>
+              </button>
+              <button type="button" role="tab" class="view-tab" id="tab-workloads" aria-selected="false">
+                Workloads <span class="tab-count" id="tab-count-slices">23</span>
+              </button>
+              <button type="button" role="tab" class="view-tab" id="tab-policy" aria-selected="false">
+                Auto-Slicing
+              </button>
+              <button type="button" role="tab" class="view-tab" id="tab-topology" aria-selected="false">
+                Nodes <span class="tab-count" id="tab-count-nodes">3</span>
+              </button>
+              <button type="button" role="tab" class="view-tab" id="tab-enroll" aria-selected="false">
+                Enroll
+              </button>
+              <button type="button" role="tab" class="view-tab" id="tab-events" aria-selected="false">
+                Events <span class="tab-count" id="tab-count-events">0</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="filter-row" id="table-filters-bar">
+            <div class="pool-pills" aria-label="Accelerator pools by GPU model">
+              <div class="pool-pills" id="gpu-pool-strip"></div>
+              <button type="button" class="btn btn-xs" id="reset-pool-filter-btn" hidden>All</button>
+            </div>
+
+            <div class="filter-inputs">
+              <input type="search" class="input input-sm" id="fleet-search" placeholder="Filter…" autocomplete="off" aria-label="Filter GPUs, nodes, or slices">
+              <select class="input input-sm" id="node-filter" aria-label="Filter GPU availability">
+                <option value="all">All GPUs</option>
+                <option value="online">Online</option>
+                <option value="free">Free ≥4 GiB</option>
+                <option value="pressure">≥80% VRAM</option>
+              </select>
+              <select class="input input-sm" id="table-node-filter" aria-label="Filter by host node">
+                <option value="all">All Hosts</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab Panel 1: Expandable GPU-to-Slice Inventory Table -->
+        <section role="tabpanel" id="panel-gpus" aria-labelledby="tab-gpus">
+          <div class="panel-tight" role="region" aria-label="Physical GPUs and expandable fractional slices">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">GPU</th>
+                  <th scope="col">Model</th>
+                  <th scope="col">VRAM</th>
+                  <th scope="col" class="num-col">SM</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" class="action-col"></th>
+                </tr>
+              </thead>
+              <tbody id="gpus-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Tab Panel 2: Active & Scheduled Workloads / Slices -->
+        <section role="tabpanel" id="panel-workloads" aria-labelledby="tab-workloads" hidden>
+          <div class="panel-tight" role="region" aria-label="Active and scheduled fractional slices">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Workload</th>
+                  <th scope="col">Namespace</th>
+                  <th scope="col">GPU</th>
+                  <th scope="col">VRAM</th>
+                  <th scope="col" class="num-col">SM</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" class="action-col"></th>
+                </tr>
+              </thead>
+              <tbody id="slices-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Tab Panel 2b: Automated Slicing Policy & Profiles Studio -->
+        <section role="tabpanel" id="panel-policy" aria-labelledby="tab-policy" hidden>
+          <div class="preset-strip" role="group" aria-label="Workload slicing presets">
+            <button type="button" class="btn btn-xs" id="preset-llm">LLM Serving · 24G / 40%</button>
+            <button type="button" class="btn btn-xs" id="preset-embed">Embeddings · 12G / 20%</button>
+            <button type="button" class="btn btn-xs" id="preset-ray">SkyPilot / Ray · 16G / 25%</button>
+            <button type="button" class="btn btn-xs" id="preset-dev">Dev Sandbox · 8G / 15%</button>
+            <button type="button" class="btn btn-xs" id="preset-fabric">Fabric Burst · 32G / 50%</button>
+          </div>
+
+          <div class="policy-grid">
+            <div class="panel" style="display:flex;flex-direction:column;gap:14px">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                <h2>Auto-Slicing Policy</h2>
+                <span class="kpi-pill" id="policy-pack-badge">4.0× / GPU</span>
+              </div>
+
+              <div class="live-preview-box" id="policy-preview-card">
+                <div class="live-bar-row">
+                  <div class="live-bar-meta">
+                    <strong class="mono" id="policy-gpu-title">80 GiB Reference GPU</strong>
+                    <span class="mono" id="policy-vram-caption">6 × 12 GiB · 8 GiB free</span>
+                  </div>
+                  <div class="live-gpu-bar" id="policy-vram-bar" aria-label="Live auto-slicing VRAM density preview"></div>
+                </div>
+                <div class="live-bar-row">
+                  <div class="live-bar-meta">
+                    <span class="cell-muted">SM Compute Budget</span>
+                    <span class="mono" id="policy-sm-caption">2 × 50% = 100% SM</span>
+                  </div>
+                  <div class="live-gpu-bar" id="policy-sm-bar" aria-label="Live auto-slicing SM budget preview"></div>
+                </div>
+              </div>
+
+              <form id="policy-form" style="display:flex;flex-direction:column;gap:11px">
+                <label class="field-stack">
+                  <span>Placement policy</span>
+                  <select class="input input-sm" id="policy-default-select">
+                    <option value="binpack">Binpack (maximize density)</option>
+                    <option value="spread">Spread (balance latency)</option>
+                    <option value="hard_cap">Hard cap (strict VRAM fence)</option>
+                    <option value="green-context">Green Context (Nodus Fabric)</option>
+                    <option value="vmm-balloon">VMM Balloon (135% overcommit)</option>
+                  </select>
+                </label>
+
+                <div class="field-stack">
+                  <div style="display:flex;justify-content:space-between;align-items:baseline">
+                    <label for="policy-mem-slider">Default slice VRAM</label>
+                    <strong class="mono" id="policy-mem-val" style="color:var(--ink)">12 GiB</strong>
+                  </div>
+                  <input type="range" class="nd-range" id="policy-mem-slider" min="2048" max="81920" step="1024" value="12288">
+                </div>
+
+                <div class="field-stack">
+                  <div style="display:flex;justify-content:space-between;align-items:baseline">
+                    <label for="policy-sm-slider">Default SM limit</label>
+                    <strong class="mono" id="policy-sm-val" style="color:var(--ink)">50%</strong>
+                  </div>
+                  <input type="range" class="nd-range" id="policy-sm-slider" min="10" max="100" step="5" value="50">
+                </div>
+
+                <div class="form-two-col">
+                  <div class="field-stack">
+                    <div style="display:flex;justify-content:space-between;align-items:baseline">
+                      <label for="policy-headroom-slider">CUDA headroom</label>
+                      <strong class="mono" id="policy-headroom-val" style="color:var(--ink)">0 GiB</strong>
+                    </div>
+                    <input type="range" class="nd-range" id="policy-headroom-slider" min="0" max="16384" step="1024" value="0">
+                  </div>
+
+                  <div class="field-stack">
+                    <div style="display:flex;justify-content:space-between;align-items:baseline">
+                      <label for="policy-max-slices-slider">Max slices / GPU</label>
+                      <strong class="mono" id="policy-max-slices-val" style="color:var(--ink)">8</strong>
+                    </div>
+                    <input type="range" class="nd-range" id="policy-max-slices-slider" min="1" max="16" step="1" value="8">
+                  </div>
+                </div>
+
+                <label style="display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--nd-text-secondary);cursor:pointer">
+                  <input type="checkbox" id="policy-enforce-sm-checkbox" checked>
+                  <span>Enforce strict 100% SM cap per physical GPU</span>
+                </label>
+
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:4px">
+                  <span class="cell-muted">Synced to linked daemons &amp; K8s webhooks every 5s</span>
+                  <button type="submit" class="btn btn-sm btn-primary" id="save-policy-btn">Apply Policy</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="panel" style="display:flex;flex-direction:column;gap:12px">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                <h2>Automated Orchestrators</h2>
+                <div style="display:flex;gap:6px;flex-wrap:wrap" role="group" aria-label="Orchestrator target">
+                  <button type="button" class="btn btn-xs btn-primary" id="policy-tab-k8s">Kubernetes</button>
+                  <button type="button" class="btn btn-xs" id="policy-tab-skypilot">SkyPilot</button>
+                  <button type="button" class="btn btn-xs" id="policy-tab-docker">Docker / vLLM</button>
+                  <button type="button" class="btn btn-xs" id="policy-tab-cli">CLI (Auto)</button>
+                </div>
+              </div>
+
+              <div class="nd-code-box">
+                <div class="nd-code-head">
+                  <span class="nd-code-meta"><span id="policy-code-lang">YAML</span><span class="nd-lint-chip" id="policy-code-lint">✓ Verified</span></span>
+                  <button type="button" class="btn btn-xs" id="copy-policy-code-btn">Copy</button>
+                </div>
+                <pre class="code-well" id="policy-code-well"></pre>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab Panel 3: Host Node Lifecycle & Silicon Cards -->
+        <section role="tabpanel" id="panel-topology" aria-labelledby="tab-topology" hidden>
+          <div class="nodes-stack" id="nodes-container"></div>
+        </section>
+
+        <!-- Tab Panel 4: Host Enrollment, Access Keys & Fleet Settings -->
+        <section role="tabpanel" id="panel-enroll" aria-labelledby="tab-enroll" hidden>
+          <div class="enroll-grid">
+            <div class="panel">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+                <h2>Enroll Host</h2>
+                <button type="button" class="btn btn-xs" id="enroll-seed-test-btn">Simulate Node</button>
+              </div>
+
+              <div class="snippet-tabs" style="justify-content:space-between;align-items:center" role="group" aria-label="Enrollment environment">
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn btn-xs btn-primary" id="enroll-tab-linux">Linux</button>
+                  <button type="button" class="btn btn-xs" id="enroll-tab-cli">Python</button>
+                  <button type="button" class="btn btn-xs" id="enroll-tab-docker">Docker</button>
+                  <button type="button" class="btn btn-xs" id="enroll-tab-k8s">Helm</button>
+                </div>
+              </div>
+
+              <div class="nd-code-box">
+                <div class="nd-code-head">
+                  <span class="nd-code-meta"><span id="enroll-code-lang">Shell</span><span class="nd-lint-chip" id="enroll-code-lint">✓ Verified</span></span>
+                  <button type="button" class="btn btn-xs" id="copy-enroll-snippet-btn">Copy</button>
+                </div>
+                <pre class="code-well" id="enroll-code-well">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh &amp;&amp; open-vgpu link --daemon --token ovgpu_wt_YOUR_FLEET_TOKEN</pre>
+              </div>
+
+              <label style="display:inline-flex;align-items:center;gap:7px;margin-top:10px;font-size:12px;color:var(--nd-text-secondary);cursor:pointer">
+                <input type="checkbox" id="enroll-allow-remote-exec">
+                <span>Allow remote slice launches (<code class="mono">--allow-remote-exec</code>)</span>
+              </label>
+
+              <details class="nd-disclosure" style="margin-top:12px">
+                <summary>Nodus Fabric</summary>
+                <div class="disclosure-body">
+                  <pre class="code-well">open-vgpu share on --token nodus_et_YOUR_TOKEN</pre>
+                </div>
+              </details>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:14px">
+              <div class="panel">
+                <h2 style="margin-bottom:10px">Settings</h2>
+                <form id="fleet-settings-form" style="display:flex;flex-direction:column;gap:10px">
+                  <label class="field-stack">
+                    <span>Name</span>
+                    <input type="text" class="input input-sm" id="settings-fleet-name" maxlength="80" required>
+                  </label>
+                  <label class="field-stack">
+                    <span>Default policy</span>
+                    <select class="input input-sm" id="settings-default-policy">
+                      <option value="binpack">Binpack</option>
+                      <option value="spread">Spread</option>
+                      <option value="hard_cap">Hard cap</option>
+                      <option value="green-context">Green Context</option>
+                      <option value="vmm-balloon">VMM Balloon</option>
+                    </select>
+                  </label>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:2px">
+                    <button type="button" class="btn btn-xs" id="open-policy-studio-btn">Auto-Slicing Guardrails</button>
+                    <button type="submit" class="btn btn-sm btn-primary" id="save-settings-btn">Save</button>
+                  </div>
+                </form>
+              </div>
+
+              <div class="panel">
+                <h2 style="margin-bottom:10px">Keys</h2>
+                <div class="field-stack">
+                  <span>Read-only URL</span>
+                  <div class="key-row">
+                    <input type="text" class="input input-sm mono" id="share-view-url-input" readonly>
+                    <button type="button" class="btn btn-xs" id="copy-view-url-btn">Copy</button>
+                  </div>
+                </div>
+                <div class="field-stack" style="margin-top:10px">
+                  <span>Operator key</span>
+                  <div class="key-row">
+                    <input type="password" class="input input-sm mono" id="operator-key-display" readonly>
+                    <button type="button" class="btn btn-xs" id="copy-operator-key-btn">Copy</button>
+                  </div>
+                </div>
+                <div class="field-stack" style="margin-top:10px">
+                  <span>Node token</span>
+                  <div class="key-row">
+                    <input type="password" class="input input-sm mono" id="enroll-token-display" readonly>
+                    <button type="button" class="btn btn-xs" id="copy-enroll-token-btn">Copy</button>
+                    <button type="button" class="btn btn-xs" id="rotate-enroll-token-btn">Rotate</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab Panel 5: Real-Time Control Plane Audit & Events -->
+        <section role="tabpanel" id="panel-events" aria-labelledby="tab-events" hidden>
+          <div class="panel-tight" role="region" aria-label="Fleet control plane audit events">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Time</th>
+                  <th scope="col">Event</th>
+                  <th scope="col">Target</th>
+                  <th scope="col">Detail</th>
+                </tr>
+              </thead>
+              <tbody id="events-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
     </div>
   </div>
-</header>
 
-<main class="container">
-  <div class="fleet-header">
-    <div>
-      <h1 id="fleet-title">Interactive Demo GPU Fleet</h1>
-      <p class="fleet-sub" id="fleet-subtitle">Click or hover any HBM silicon segment to inspect live slice reservations, or click "+ New Slice on GPU" to generate manifests.</p>
-    </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button type="button" class="btn" id="disconnect-key-btn" hidden>Exit to Demo Cluster</button>
-    </div>
-  </div>
+  <!-- Connect / Create Fleet Modal (<dialog>) -->
+  <dialog class="nd-dialog" id="connect-modal" closedby="any" aria-labelledby="connect-modal-title">
+    <div class="dialog-inner">
+      <div class="modal-head">
+        <h2 id="connect-modal-title">Connect Fleet</h2>
+        <button type="button" class="nd-icon-btn" id="close-connect-modal" aria-label="Close modal">×</button>
+      </div>
 
-  <div class="alert-banner" id="error-banner" role="alert" hidden>
-    <span id="error-banner-text"></span>
-    <div style="display:flex;gap:8px">
-      <button type="button" class="btn" id="retry-key-btn">Enter Fleet Key</button>
-      <button type="button" class="btn" id="fallback-demo-btn">Load Demo Cluster</button>
-    </div>
-  </div>
+      <div class="field-stack">
+        <span>New workspace</span>
+        <form id="modal-create-fleet-form" style="display:flex;gap:8px;flex-wrap:wrap">
+          <input type="text" class="input input-sm" id="modal-new-fleet-name" style="flex:1;min-width:180px" placeholder="prod-hopper-west" maxlength="80">
+          <button type="submit" class="btn btn-sm btn-purple" id="modal-create-fleet-btn">Create</button>
+        </form>
+      </div>
 
-  <!-- 5-Metric Executive Strip -->
-  <section class="exec-strip" aria-label="Executive GPU fleet metrics">
-    <div class="metric-card">
-      <div class="metric-lbl">Physical GPUs</div>
-      <div class="metric-val" id="m-gpus">—</div>
-      <div class="metric-sub" id="m-gpus-sub">—</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-lbl">Active Fractional Slices</div>
-      <div class="metric-val cyan" id="m-slices">—</div>
-      <div class="metric-sub" id="m-slices-sub">—</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-lbl">Packing Density</div>
-      <div class="metric-val violet" id="m-density">—</div>
-      <div class="metric-sub" id="m-density-sub">Workloads per active GPU</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-lbl">Est. Savings</div>
-      <div class="metric-val emerald" id="m-savings">—</div>
-      <div class="metric-sub" id="m-savings-sub">—</div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-lbl">Stranded Allocatable VRAM</div>
-      <div class="metric-val amber" id="m-stranded">—</div>
-      <div class="metric-sub" id="m-stranded-sub">Free HBM on sliced GPUs</div>
-    </div>
-  </section>
+      <div class="field-stack">
+        <span>Operator or view key</span>
+        <form id="connect-key-form" style="display:flex;gap:8px;flex-wrap:wrap">
+          <input type="password" class="input input-sm mono" id="fleet-key-input" style="flex:1;min-width:180px" placeholder="ovgpu_op_... or ovgpu_vk_..." autocomplete="off" required>
+          <button type="submit" class="btn btn-sm btn-primary">Connect</button>
+        </form>
+      </div>
 
-  <!-- Nodus Fabric Stranded-VRAM Advisor Banner -->
-  <section class="advisor-banner" id="fabric-advisor" hidden>
-    <div>
-      <div class="advisor-title" id="advisor-title">Nodus Fabric Stranded-VRAM &amp; SM Elasticity Advisor</div>
-      <div class="advisor-desc" id="advisor-desc"></div>
-    </div>
-    <button type="button" class="btn" id="advisor-action-btn" style="border-color:rgba(139,92,246,0.6);color:#ddd6fe">Unlock Nodus Fabric (open-vgpu share on)</button>
-  </section>
+      <details class="nd-disclosure">
+        <summary>Link from CLI</summary>
+        <div class="disclosure-body" style="display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;justify-content:flex-end">
+            <button type="button" class="btn btn-xs" id="copy-link-cmd-btn">Copy</button>
+          </div>
+          <pre class="code-well" id="link-cli-snippet">python3 -m venv ~/.open-vgpu &amp;&amp; ~/.open-vgpu/bin/pip install -U open-vgpu &amp;&amp; ~/.open-vgpu/bin/open-vgpu link --daemon</pre>
+        </div>
+      </details>
 
-  <!-- Node & GPU Cards Section -->
-  <div class="filter-bar">
-    <h2>Nodes &amp; Segmented Silicon Topology</h2>
-    <div class="filter-inputs">
-      <input type="search" class="input-ctrl" id="fleet-search" placeholder="Filter node, GPU, pod, or slice…" autocomplete="off" aria-label="Filter nodes, GPUs, or slices">
-      <select class="select-ctrl" id="node-filter" aria-label="Filter node state">
-        <option value="all">All Nodes &amp; GPUs</option>
-        <option value="online">Online Nodes Only</option>
-        <option value="pressure">High VRAM Pressure (&gt;80%)</option>
-        <option value="free">Has Free VRAM (&ge;4 GiB)</option>
-      </select>
+      <div class="dialog-footer" id="connect-modal-footer" hidden>
+        <button type="button" class="btn btn-xs" id="disconnect-key-btn">Switch to Sample</button>
+      </div>
     </div>
-  </div>
+  </dialog>
 
-  <div class="nodes-stack" id="nodes-container"></div>
+  <!-- Schedule / Launch Fractional Slice Modal (<dialog>) -->
+  <dialog class="nd-dialog" id="launcher-modal" closedby="any" aria-labelledby="launcher-title">
+    <div class="dialog-inner">
+      <div class="modal-head">
+        <h2 id="launcher-title">New Slice</h2>
+        <button type="button" class="nd-icon-btn" id="close-launcher-modal" aria-label="Close slice scheduler">×</button>
+      </div>
 
-  <!-- Active Slices & Workloads Table -->
-  <div class="filter-bar">
-    <h2>Active Fractional Slices &amp; Workloads</h2>
-    <div class="filter-inputs">
-      <select class="select-ctrl" id="table-node-filter" aria-label="Filter workloads by node">
-        <option value="all">All Nodes</option>
-      </select>
-    </div>
-  </div>
+      <form id="schedule-slice-form" style="display:flex;flex-direction:column;gap:12px">
+        <label class="field-stack">
+          <span>GPU</span>
+          <select class="input input-sm" id="launcher-target-select"></select>
+        </label>
 
-  <div class="table-shell">
-    <table class="slices-tbl">
-      <thead>
-        <tr>
-          <th>Slice / Workload</th>
-          <th>Owner / Pod</th>
-          <th>Node &amp; GPU</th>
-          <th>Reserved / Live Used VRAM</th>
-          <th>SM Compute</th>
-          <th>Policy</th>
-          <th>Status</th>
-        </tr>
-      </thead>
-      <tbody id="slices-tbody"></tbody>
-    </table>
-  </div>
-</main>
+        <div class="live-preview-box" id="launcher-gpu-preview">
+          <div class="live-bar-row">
+            <div class="live-bar-meta">
+              <span class="cell-muted">VRAM Allocation</span>
+              <strong class="mono" id="launcher-vram-summary">12 GiB / 80 GiB</strong>
+            </div>
+            <div class="live-gpu-bar" id="launcher-vram-bar" aria-label="Live target GPU VRAM preview"></div>
+          </div>
+          <div class="live-bar-row">
+            <div class="live-bar-meta">
+              <span class="cell-muted">SM Compute</span>
+              <strong class="mono" id="launcher-sm-summary">50% / 100%</strong>
+            </div>
+            <div class="live-gpu-bar" id="launcher-sm-bar" aria-label="Live target GPU SM preview"></div>
+          </div>
+        </div>
 
-<!-- Connect / Link Your GPUs Modal -->
-<div class="modal-backdrop" id="connect-modal" hidden>
-  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="connect-modal-title">
-    <div class="modal-head">
-      <h3 id="connect-modal-title">Link Your GPUs to the Live Fleet Console</h3>
-      <button type="button" class="close-btn" id="close-connect-modal" aria-label="Close modal">×</button>
-    </div>
-    <p style="margin:0 0 10px;color:var(--muted);font-size:13px">
-      Run one command on any Linux GPU host or Kubernetes node. Your read-only <code>ovgpu_vk_...</code> view key stays exclusively in your browser's URL fragment (<code>#key=...</code>) and is never sent in query parameters or HTTP referrers.
-    </p>
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <strong style="font-size:12px;color:var(--ink-dim)">1. Host CLI or Daemon Link</strong>
-      <button type="button" class="btn" id="copy-link-cmd-btn" style="padding:4px 9px;font-size:11px">Copy</button>
-    </div>
-    <pre class="code-well" id="link-cli-snippet">pip install -U open-vgpu && open-vgpu link --name prod-cluster</pre>
+        <div class="launcher-hint" id="launcher-exec-hint" hidden></div>
 
-    <strong style="font-size:12px;color:var(--ink-dim)">2. Or Paste an Existing Fleet View Key (<code>ovgpu_vk_...</code>)</strong>
-    <form id="connect-key-form" style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
-      <input type="password" class="input-ctrl" id="fleet-key-input" style="flex:1" placeholder="ovgpu_vk_..." autocomplete="off" required>
-      <button type="submit" class="btn btn-primary">Connect Fleet</button>
-    </form>
-    <p style="margin:12px 0 0;font-size:11.5px;color:var(--muted)">
-      Want elastic CUDA 12.8 Dual Green Contexts + 135.6% VMM ballooning? Run <code>open-vgpu share on --token nodus_et_YOUR_TOKEN</code>.
-    </p>
-  </div>
-</div>
+        <div class="form-two-col">
+          <label class="field-stack">
+            <span>Name</span>
+            <input type="text" class="input input-sm" id="launcher-name-input" value="vllm-qwen3-8b" maxlength="80" required>
+          </label>
+          <label class="field-stack">
+            <span>Command</span>
+            <input type="text" class="input input-sm mono" id="launcher-cmd-input" value="python3 serve.py" maxlength="256">
+          </label>
+        </div>
 
-<!-- + New Slice on GPU Launcher Drawer / Modal -->
-<div class="modal-backdrop" id="launcher-modal" hidden>
-  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="launcher-title">
-    <div class="modal-head">
-      <h3 id="launcher-title">Launch Fractional Slice on GPU</h3>
-      <button type="button" class="close-btn" id="close-launcher-modal" aria-label="Close launcher">×</button>
-    </div>
-    <p style="margin:0 0 12px;color:var(--muted);font-size:12.5px" id="launcher-gpu-context"></p>
-    <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap">
-      <label for="launcher-mem-slider" style="font-size:12.5px;font-weight:600">Slice VRAM Fence:</label>
-      <input type="range" id="launcher-mem-slider" min="1024" max="24576" step="1024" value="8192" style="flex:1;accent-color:var(--cyan)">
-      <span id="launcher-mem-label" style="font:700 13px/1 var(--mono);color:var(--cyan)">8192 MiB (8.0 GiB)</span>
-    </div>
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <strong style="font-size:12px;color:var(--ink-dim)">CLI Command</strong>
-      <button type="button" class="btn" id="copy-launcher-cli" style="padding:4px 9px;font-size:11px">Copy CLI</button>
-    </div>
-    <pre class="code-well" id="launcher-cli-code"></pre>
+        <div class="field-stack">
+          <div style="display:flex;justify-content:space-between;align-items:baseline">
+            <label for="launcher-mem-slider">VRAM</label>
+            <strong class="mono" id="launcher-mem-label" style="color:var(--ink)">12 GiB</strong>
+          </div>
+          <input type="range" class="nd-range" id="launcher-mem-slider" min="1024" max="81920" step="1024" value="12288">
+        </div>
 
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <strong style="font-size:12px;color:var(--ink-dim)">Kubernetes Pod Manifest</strong>
-      <button type="button" class="btn" id="copy-launcher-k8s" style="padding:4px 9px;font-size:11px">Copy YAML</button>
+        <div class="field-stack">
+          <div style="display:flex;justify-content:space-between;align-items:baseline">
+            <label for="launcher-sm-slider">SM</label>
+            <strong class="mono" id="launcher-sm-label" style="color:var(--ink)">50%</strong>
+          </div>
+          <input type="range" class="nd-range" id="launcher-sm-slider" min="10" max="100" step="5" value="50">
+        </div>
+
+        <details class="nd-disclosure" id="launcher-yaml-disclosure">
+          <summary>Advanced &amp; YAML</summary>
+          <div class="disclosure-body" style="display:flex;flex-direction:column;gap:10px">
+            <div class="form-two-col">
+              <label class="field-stack">
+                <span>Namespace</span>
+                <input type="text" class="input input-sm" id="launcher-owner-input" value="serving/inference" maxlength="80">
+              </label>
+              <label class="field-stack">
+                <span>Policy</span>
+                <select class="input input-sm" id="launcher-policy-select">
+                  <option value="hard_cap">Hard cap</option>
+                  <option value="binpack">Binpack</option>
+                  <option value="spread">Spread</option>
+                  <option value="green-context">Green Context</option>
+                  <option value="vmm-balloon">VMM Balloon</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="nd-code-box">
+              <div class="nd-code-head">
+                <span class="nd-code-meta"><span>CLI</span><span class="nd-lint-chip" id="launcher-cli-lint">✓ Verified</span></span>
+                <button type="button" class="btn btn-xs" id="copy-launcher-cli">Copy</button>
+              </div>
+              <pre class="code-well" id="launcher-cli-code"></pre>
+            </div>
+
+            <div class="nd-code-box">
+              <div class="nd-code-head">
+                <span class="nd-code-meta"><span>Kubernetes Pod</span><span class="nd-lint-chip" id="launcher-k8s-lint">✓ Verified</span></span>
+                <button type="button" class="btn btn-xs" id="copy-launcher-k8s">Copy</button>
+              </div>
+              <pre class="code-well" id="launcher-k8s-code"></pre>
+            </div>
+          </div>
+        </details>
+
+        <div class="dialog-footer">
+          <button type="button" class="btn btn-sm" id="cancel-launcher-btn">Cancel</button>
+          <button type="submit" class="btn btn-sm btn-primary" id="submit-slice-btn">Schedule</button>
+        </div>
+      </form>
     </div>
-    <pre class="code-well" id="launcher-k8s-code"></pre>
-  </div>
-</div>
+  </dialog>
+
+  <!-- Cmd+K Quick Search & Action Palette (<dialog>) -->
+  <dialog class="nd-dialog cmdk-modal" id="cmdk-modal" closedby="any" aria-label="Command palette">
+    <div class="cmdk-search-row">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" class="cmdk-input" id="cmdk-input" placeholder="Search GPUs, workloads, or actions…" autocomplete="off">
+      <kbd class="nd-kbd">Esc</kbd>
+    </div>
+    <div class="cmdk-list" id="cmdk-list"></div>
+  </dialog>
 
 <script${nonceAttr}>
 (function () {
-  var PALETTE = ['#38bdf8', '#8b5cf6', '#10b981', '#f59e0b', '#f472b6', '#60a5fa', '#34d399', '#fb923c'];
+  var SEG_COLORS = ['#654a7d', '#211c29', '#8976ab', '#4c375e', '#b9a0cf', '#5e5468'];
+  var DEFAULT_HUB_ORIGIN = 'https://vgpu.nodus-compute.ai';
+  var SESSION_KEY_NAME = 'ovgpu_fleet_view_key';
+  var ACTIVE_KEY_STORAGE_KEY = 'ovgpu_active_fleet_key_v2';
+  var EXPLICIT_SAMPLE_SESSION_KEY = 'ovgpu_explicit_sample';
+  var WORKSPACES_STORAGE_KEY = 'ovgpu_saved_workspaces_v2';
+
+  function byId(id) { return document.getElementById(id); }
+
+  function clearChildren(elNode) {
+    if (!elNode) return;
+    while (elNode.firstChild) {
+      elNode.removeChild(elNode.firstChild);
+    }
+  }
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function renderKpiTicks(containerId, filledCount, fillColor) {
+    var box = byId(containerId);
+    if (!box) return;
+    clearChildren(box);
+    var capped = Math.max(0, Math.min(13, Math.round(Number(filledCount || 0))));
+    for (var i = 0; i < 13; i++) {
+      var tick = el('span', 'kpi-tick');
+      tick.style.background = i < capped ? fillColor : '#efedf3';
+      box.appendChild(tick);
+    }
+  }
+
+  function openModal(dlg) {
+    if (!dlg) return;
+    dlg.hidden = false;
+    if (typeof dlg.showModal === 'function') {
+      try {
+        if (!dlg.open) dlg.showModal();
+      } catch (e) {}
+    }
+  }
+
+  function closeModal(dlg) {
+    if (!dlg) return;
+    if (typeof dlg.close === 'function') {
+      try {
+        if (dlg.open) dlg.close();
+      } catch (e) {}
+    }
+    dlg.hidden = true;
+  }
+
+  function wireDialogBackdropDismiss(dlg) {
+    if (!dlg) return;
+    if (typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype) return;
+    dlg.addEventListener('click', function (ev) {
+      if (ev.target !== dlg) return;
+      if (typeof dlg.getBoundingClientRect === 'function') {
+        var r = dlg.getBoundingClientRect();
+        var inside = r.top <= ev.clientY && ev.clientY <= r.top + r.height && r.left <= ev.clientX && ev.clientX <= r.left + r.width;
+        if (inside) return;
+      }
+      closeModal(dlg);
+    });
+  }
+
+  var memoryWorkspaces = [];
+
+  function loadWorkspaces() {
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.getItem === 'function') {
+        var raw = localStorage.getItem(WORKSPACES_STORAGE_KEY);
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      }
+    } catch (e) {}
+    return memoryWorkspaces;
+  }
+
+  function saveWorkspaces(list) {
+    var trimmed = list.slice(0, 16);
+    memoryWorkspaces = trimmed;
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.setItem === 'function') {
+        localStorage.setItem(WORKSPACES_STORAGE_KEY, JSON.stringify(trimmed));
+      }
+    } catch (e) {}
+  }
+
+  function upsertWorkspace(entry) {
+    if (!entry || !entry.auth_key) return;
+    var list = loadWorkspaces();
+    var updated = false;
+    for (var i = 0; i < list.length; i++) {
+      if ((entry.fleet_id && list[i].fleet_id === entry.fleet_id) || list[i].auth_key === entry.auth_key) {
+        list[i] = {
+          fleet_id: entry.fleet_id || list[i].fleet_id || '',
+          name: entry.name || list[i].name || 'GPU Fleet',
+          auth_key: entry.auth_key || list[i].auth_key,
+          view_key: entry.view_key || list[i].view_key || '',
+          operator_key: entry.operator_key || list[i].operator_key || '',
+          enroll_token: entry.enroll_token || list[i].enroll_token || '',
+          role: entry.role || list[i].role || (String(entry.auth_key).indexOf('ovgpu_op_') === 0 ? 'operator' : 'view')
+        };
+        updated = true;
+        break;
+      }
+    }
+    if (!updated) {
+      list.unshift({
+        fleet_id: entry.fleet_id || '',
+        name: entry.name || 'GPU Fleet',
+        auth_key: entry.auth_key,
+        view_key: entry.view_key || (String(entry.auth_key).indexOf('ovgpu_vk_') === 0 ? entry.auth_key : ''),
+        operator_key: entry.operator_key || (String(entry.auth_key).indexOf('ovgpu_op_') === 0 ? entry.auth_key : ''),
+        enroll_token: entry.enroll_token || '',
+        role: entry.role || (String(entry.auth_key).indexOf('ovgpu_op_') === 0 ? 'operator' : 'view')
+      });
+    }
+    saveWorkspaces(list);
+  }
+
+  function findActiveWorkspace(activeKey, fleetId) {
+    var list = loadWorkspaces();
+    for (var i = 0; i < list.length; i++) {
+      if ((activeKey && list[i].auth_key === activeKey) || (fleetId && list[i].fleet_id === fleetId)) {
+        return list[i];
+      }
+    }
+    return null;
+  }
 
   function makeDemoState() {
     var nowSec = Math.floor(Date.now() / 1000);
     return {
       ok: true,
       is_demo: true,
-      fleet_id: 'flt_demo0000nodusvgpu',
-      name: 'Interactive Demo Cluster (Nodus Reference Topology)',
+      role: 'sample',
+      default_policy: 'binpack',
+      policy: {
+        default_policy: 'binpack',
+        default_mem_mb: 12288,
+        default_sm_pct: 50,
+        headroom_mb: 0,
+        max_slices_per_gpu: 8,
+        enforce_sm_cap: true
+      },
+      fleet_id: 'flt_sample_preview',
+      name: 'Sample GPU Fleet',
       updated_at: nowSec,
       summary: {
         nodes_total: 3,
         nodes_online: 3,
+        nodes_cordoned: 0,
         physical_gpus: 8,
         healthy_gpus: 8,
         active_slices: 23,
@@ -793,6 +2391,12 @@ table.slices-tbl {
         contained_denials: 5,
         estimated_hourly_savings_usd: 28.05
       },
+      events: [
+        { event_id: 4, kind: 'oom.contained', severity: 'warn', actor: 'shim', subject: 'hopper-prod-01', detail: 'cuMemAlloc_v2 fenced on GPU 0', created_at: nowSec - 42 },
+        { event_id: 3, kind: 'workload.scheduled', severity: 'info', actor: 'operator', subject: 'vllm-qwen3-32b', detail: '28 GiB · 35% SM on hopper-prod-01 / GPU 0', created_at: nowSec - 180 },
+        { event_id: 2, kind: 'node.joined', severity: 'info', actor: 'node', subject: 'k8s-ampere-worker-04', detail: '2× A100 80GB', created_at: nowSec - 540 },
+        { event_id: 1, kind: 'fleet.created', severity: 'info', actor: 'operator', subject: 'Sample GPU Fleet', detail: 'Workspace ready', created_at: nowSec - 900 }
+      ],
       nodes: [
         {
           node_id: 'node-hopper-01',
@@ -800,6 +2404,8 @@ table.slices-tbl {
           surface: 'daemon',
           version: '0.4.0',
           tier: 'fabric_shared',
+          schedulable: 'active',
+          label: 'us-west-prod',
           updated_at: nowSec - 2,
           age_seconds: 2,
           online: true,
@@ -821,10 +2427,10 @@ table.slices-tbl {
               numa_node: 0,
               healthy: true,
               slices: [
-                { slice_id: 'slc_h0_1', name: 'vllm-qwen3-32b', owner: 'serving/qwen3-prod-0', reserved_mb: 28672, used_mb: 26900, compute_pct: 35, policy: 'green-context-pri', state: 'running' },
-                { slice_id: 'slc_h0_2', name: 'grpo-actor-0', owner: 'rl-train/grpo-worker-0', reserved_mb: 16384, used_mb: 14800, compute_pct: 22, policy: 'green-context-lull', state: 'running' },
-                { slice_id: 'slc_h0_3', name: 'whisper-v3-asr', owner: 'voice/asr-realtime-2', reserved_mb: 10240, used_mb: 8900, compute_pct: 12, policy: 'hard_cap', state: 'running' },
-                { slice_id: 'slc_h0_4', name: 'bge-reranker', owner: 'search/rerank-api-4', reserved_mb: 8192, used_mb: 7400, compute_pct: 11, policy: 'hard_cap', state: 'running' },
+                { slice_id: 'slc_h0_1', name: 'vllm-qwen3-32b', owner: 'serving/qwen3-prod', reserved_mb: 28672, used_mb: 26900, compute_pct: 35, policy: 'green-context', state: 'running' },
+                { slice_id: 'slc_h0_2', name: 'grpo-actor-0', owner: 'rl-train/grpo-worker', reserved_mb: 16384, used_mb: 14800, compute_pct: 22, policy: 'green-context', state: 'running' },
+                { slice_id: 'slc_h0_3', name: 'whisper-v3-asr', owner: 'voice/asr-realtime', reserved_mb: 10240, used_mb: 8900, compute_pct: 12, policy: 'hard_cap', state: 'running' },
+                { slice_id: 'slc_h0_4', name: 'bge-reranker', owner: 'search/rerank-api', reserved_mb: 8192, used_mb: 7400, compute_pct: 11, policy: 'hard_cap', state: 'running' },
                 { slice_id: 'slc_h0_5', name: 'eval-harness', owner: 'research/mmlu-runner', reserved_mb: 6144, used_mb: 5200, compute_pct: 8, policy: 'hard_cap', state: 'running' }
               ]
             },
@@ -844,9 +2450,9 @@ table.slices-tbl {
               numa_node: 0,
               healthy: true,
               slices: [
-                { slice_id: 'slc_h1_1', name: 'sglang-deepseek-r1', owner: 'serving/deepseek-r1-0', reserved_mb: 32768, used_mb: 30100, compute_pct: 40, policy: 'green-context-pri', state: 'running' },
+                { slice_id: 'slc_h1_1', name: 'sglang-deepseek-r1', owner: 'serving/deepseek-r1', reserved_mb: 32768, used_mb: 30100, compute_pct: 40, policy: 'green-context', state: 'running' },
                 { slice_id: 'slc_h1_2', name: 'lora-finetune-a', owner: 'train/lora-job-19', reserved_mb: 16384, used_mb: 14200, compute_pct: 20, policy: 'vmm-balloon', state: 'running' },
-                { slice_id: 'slc_h1_3', name: 'vision-resnet-worker', owner: 'media/vision-batch-1', reserved_mb: 12288, used_mb: 10800, compute_pct: 15, policy: 'green-context-lull', state: 'running' },
+                { slice_id: 'slc_h1_3', name: 'vision-resnet-worker', owner: 'media/vision-batch', reserved_mb: 12288, used_mb: 10800, compute_pct: 15, policy: 'hard_cap', state: 'running' },
                 { slice_id: 'slc_h1_4', name: 'notebook-research-1', owner: 'dev/alice-jupyter', reserved_mb: 8192, used_mb: 6300, compute_pct: 10, policy: 'hard_cap', state: 'running' }
               ]
             },
@@ -866,10 +2472,10 @@ table.slices-tbl {
               numa_node: 1,
               healthy: true,
               slices: [
-                { slice_id: 'slc_h2_1', name: 'vllm-llama3-8b', owner: 'serving/llama3-fast-1', reserved_mb: 20480, used_mb: 18400, compute_pct: 26, policy: 'green-context-pri', state: 'running' },
-                { slice_id: 'slc_h2_2', name: 'reward-model-srv', owner: 'rl-train/rm-judge-0', reserved_mb: 16384, used_mb: 13900, compute_pct: 20, policy: 'hard_cap', state: 'running' },
-                { slice_id: 'slc_h2_3', name: 'triton-ocr-pipe', owner: 'ingest/pdf-ocr-7', reserved_mb: 12288, used_mb: 10100, compute_pct: 16, policy: 'hard_cap', state: 'running' },
-                { slice_id: 'slc_h2_4', name: 'dev-sandbox-02', owner: 'dev/bob-cursor-ssh', reserved_mb: 8192, used_mb: 5800, compute_pct: 10, policy: 'hard_cap', state: 'running' }
+                { slice_id: 'slc_h2_1', name: 'vllm-llama3-8b', owner: 'serving/llama3-fast', reserved_mb: 20480, used_mb: 18400, compute_pct: 26, policy: 'green-context', state: 'running' },
+                { slice_id: 'slc_h2_2', name: 'reward-model-srv', owner: 'rl-train/rm-judge', reserved_mb: 16384, used_mb: 13900, compute_pct: 20, policy: 'hard_cap', state: 'running' },
+                { slice_id: 'slc_h2_3', name: 'triton-ocr-pipe', owner: 'ingest/pdf-ocr', reserved_mb: 12288, used_mb: 10100, compute_pct: 16, policy: 'hard_cap', state: 'running' },
+                { slice_id: 'slc_h2_4', name: 'dev-sandbox-02', owner: 'dev/bob-cursor', reserved_mb: 8192, used_mb: 5800, compute_pct: 10, policy: 'hard_cap', state: 'running' }
               ]
             },
             {
@@ -897,6 +2503,8 @@ table.slices-tbl {
           surface: 'k8s_plugin',
           version: '0.4.0',
           tier: 'oss',
+          schedulable: 'active',
+          label: 'k8s-prod',
           updated_at: nowSec - 4,
           age_seconds: 4,
           online: true,
@@ -918,9 +2526,9 @@ table.slices-tbl {
               numa_node: 0,
               healthy: true,
               slices: [
-                { slice_id: 'slc_a0_1', name: 'prod-embed-0', owner: 'k8s:search/pod-embed-7f9d', reserved_mb: 24576, used_mb: 21400, compute_pct: 32, policy: 'binpack', state: 'running' },
-                { slice_id: 'slc_a0_2', name: 'batch-etl-gpu', owner: 'k8s:data/cudf-worker-2', reserved_mb: 20480, used_mb: 16800, compute_pct: 26, policy: 'binpack', state: 'running' },
-                { slice_id: 'slc_a0_3', name: 'rag-indexer', owner: 'k8s:search/qdrant-gpu-1', reserved_mb: 16384, used_mb: 13700, compute_pct: 20, policy: 'binpack', state: 'running' }
+                { slice_id: 'slc_a0_1', name: 'prod-embed-0', owner: 'k8s:search/pod-embed', reserved_mb: 24576, used_mb: 21400, compute_pct: 32, policy: 'binpack', state: 'running' },
+                { slice_id: 'slc_a0_2', name: 'batch-etl-gpu', owner: 'k8s:data/cudf-worker', reserved_mb: 20480, used_mb: 16800, compute_pct: 26, policy: 'binpack', state: 'running' },
+                { slice_id: 'slc_a0_3', name: 'rag-indexer', owner: 'k8s:search/qdrant-gpu', reserved_mb: 16384, used_mb: 13700, compute_pct: 20, policy: 'binpack', state: 'running' }
               ]
             },
             {
@@ -939,9 +2547,9 @@ table.slices-tbl {
               numa_node: 0,
               healthy: true,
               slices: [
-                { slice_id: 'slc_a1_1', name: 'codegen-7b', owner: 'k8s:ide/autocomplete-0', reserved_mb: 24576, used_mb: 20600, compute_pct: 30, policy: 'binpack', state: 'running' },
-                { slice_id: 'slc_a1_2', name: 'ci-cuda-runner', owner: 'k8s:ci/pytest-gpu-88', reserved_mb: 16384, used_mb: 12400, compute_pct: 20, policy: 'spread', state: 'running' },
-                { slice_id: 'slc_a1_3', name: 'synth-data-gen', owner: 'k8s:ml/distill-gen-3', reserved_mb: 12288, used_mb: 9800, compute_pct: 16, policy: 'binpack', state: 'running' }
+                { slice_id: 'slc_a1_1', name: 'codegen-7b', owner: 'k8s:ide/autocomplete', reserved_mb: 24576, used_mb: 20600, compute_pct: 30, policy: 'binpack', state: 'running' },
+                { slice_id: 'slc_a1_2', name: 'ci-cuda-runner', owner: 'k8s:ci/pytest-gpu', reserved_mb: 16384, used_mb: 12400, compute_pct: 20, policy: 'spread', state: 'running' },
+                { slice_id: 'slc_a1_3', name: 'synth-data-gen', owner: 'k8s:ml/distill-gen', reserved_mb: 12288, used_mb: 9800, compute_pct: 16, policy: 'binpack', state: 'running' }
               ]
             }
           ]
@@ -952,6 +2560,8 @@ table.slices-tbl {
           surface: 'cli',
           version: '0.4.0',
           tier: 'oss',
+          schedulable: 'active',
+          label: 'edge',
           updated_at: nowSec - 5,
           age_seconds: 5,
           online: true,
@@ -966,17 +2576,16 @@ table.slices-tbl {
               reserved_mb: 20480,
               used_mb: 16660,
               free_mb: 4096,
-              compute_reserved_pct: 84,
-              utilization_pct: 77,
-              temperature_c: 66,
-              power_w: 335,
+              compute_reserved_pct: 70,
+              utilization_pct: 64,
+              temperature_c: 61,
+              power_w: 315,
               numa_node: 0,
               healthy: true,
               slices: [
-                { slice_id: 'slc_r0_1', name: 'tts-kokoro-rt', owner: 'voice/tts-worker-0', reserved_mb: 6144, used_mb: 5100, compute_pct: 25, policy: 'hard_cap', state: 'running' },
-                { slice_id: 'slc_r0_2', name: 'yolo-v11-stream', owner: 'vision/cam-ingest-1', reserved_mb: 6144, used_mb: 4960, compute_pct: 25, policy: 'hard_cap', state: 'running' },
-                { slice_id: 'slc_r0_3', name: 'clip-tagger', owner: 'vision/asset-index', reserved_mb: 4096, used_mb: 3400, compute_pct: 17, policy: 'hard_cap', state: 'running' },
-                { slice_id: 'slc_r0_4', name: 'sqlite-vec-embed', owner: 'local/rag-daemon', reserved_mb: 4096, used_mb: 3200, compute_pct: 17, policy: 'hard_cap', state: 'running' }
+                { slice_id: 'slc_r0_1', name: 'flux-schnell-gen', owner: 'creative/img-api', reserved_mb: 12288, used_mb: 10200, compute_pct: 40, policy: 'hard_cap', state: 'running' },
+                { slice_id: 'slc_r0_2', name: 'kokoro-tts-stream', owner: 'voice/tts-edge', reserved_mb: 4096, used_mb: 3400, compute_pct: 15, policy: 'hard_cap', state: 'running' },
+                { slice_id: 'slc_r0_3', name: 'yolo11-detect', owner: 'vision/cam-stream', reserved_mb: 4096, used_mb: 3060, compute_pct: 15, policy: 'hard_cap', state: 'running' }
               ]
             },
             {
@@ -990,8 +2599,8 @@ table.slices-tbl {
               free_mb: 24576,
               compute_reserved_pct: 0,
               utilization_pct: 0,
-              temperature_c: 39,
-              power_w: 26,
+              temperature_c: 34,
+              power_w: 24,
               numa_node: 0,
               healthy: true,
               slices: []
@@ -1002,89 +2611,194 @@ table.slices-tbl {
     };
   }
 
-  var SESSION_STORAGE_KEY = 'ovgpu_fleet_view_key';
-  var fleetKey = '';
-  var fleetData = null;
-  var pollingEnabled = true;
-  var pollTimer = null;
-  var tickTimer = null;
-  var lastFetchedMs = 0;
-  var pinnedSlices = {};
-  var launcherTarget = null;
+  function recomputeDemoSummary(state) {
+    var nodes = state.nodes || [];
+    var nodesOnline = 0;
+    var nodesCordoned = 0;
+    var physicalGpus = 0;
+    var healthyGpus = 0;
+    var activeSlices = 0;
+    var gpusWithSlices = 0;
+    var totalMb = 0;
+    var reservedMb = 0;
+    var usedMb = 0;
+    var freeMb = 0;
+    var strandedMb = 0;
+    var denials = 0;
+    var savings = 0;
 
-  function byId(id) { return document.getElementById(id); }
+    for (var n = 0; n < nodes.length; n++) {
+      var nd = nodes[n];
+      if (nd.online !== false) nodesOnline += 1;
+      if (nd.schedulable && nd.schedulable !== 'active') nodesCordoned += 1;
+      denials += Number(nd.denials || 0);
+      var gpus = nd.gpus || [];
+      for (var g = 0; g < gpus.length; g++) {
+        var gpu = gpus[g];
+        physicalGpus += 1;
+        if (gpu.healthy !== false) healthyGpus += 1;
+        var slices = gpu.slices || [];
+        var sSum = 0;
+        var cSum = 0;
+        for (var s = 0; s < slices.length; s++) {
+          sSum += Number(slices[s].reserved_mb || slices[s].mem_limit_mb || 0);
+          cSum += Number(slices[s].compute_pct || 0);
+        }
+        gpu.reserved_mb = sSum;
+        var tMb = Number(gpu.total_mb || 0);
+        var aMb = Number(gpu.allocatable_mb || tMb);
+        gpu.free_mb = Math.max(0, aMb - sSum);
+        gpu.compute_reserved_pct = Math.min(100, cSum);
+        activeSlices += slices.length;
+        totalMb += tMb;
+        reservedMb += sSum;
+        usedMb += Number(gpu.used_mb || 0);
+        freeMb += gpu.free_mb;
+        if (slices.length >= 1) {
+          gpusWithSlices += 1;
+          strandedMb += Math.max(0, aMb - sSum);
+          var upper = String(gpu.name || '').toUpperCase();
+          var rate = upper.indexOf('H100') !== -1 ? 2.1 : upper.indexOf('A100') !== -1 ? 1.35 : 0.55;
+          savings += Math.max(0, slices.length - 1) * rate;
+        }
+      }
+    }
 
-  function el(tag, className, text) {
-    var node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined && text !== null) node.textContent = String(text);
-    return node;
+    state.summary = {
+      nodes_total: nodes.length,
+      nodes_online: nodesOnline,
+      nodes_cordoned: nodesCordoned,
+      physical_gpus: physicalGpus,
+      healthy_gpus: healthyGpus,
+      active_slices: activeSlices,
+      packing_ratio: activeSlices > 0 ? Math.round(Math.max(1, activeSlices / Math.max(1, gpusWithSlices)) * 100) / 100 : (physicalGpus > 0 ? 1 : 0),
+      total_vram_mb: totalMb,
+      allocatable_vram_mb: totalMb,
+      reserved_vram_mb: reservedMb,
+      used_vram_mb: usedMb,
+      free_vram_mb: freeMb,
+      stranded_vram_mb: strandedMb,
+      contained_denials: denials,
+      estimated_hourly_savings_usd: Math.round(savings * 100) / 100
+    };
   }
 
-  function clearChildren(node) {
-    while (node.firstChild) node.removeChild(node.firstChild);
-  }
-
-  function readStoredKey() {
+  function isExplicitSampleMode() {
     try {
       if (typeof sessionStorage !== 'undefined' && sessionStorage && typeof sessionStorage.getItem === 'function') {
-        return String(sessionStorage.getItem(SESSION_STORAGE_KEY) || '').trim();
+        return sessionStorage.getItem(EXPLICIT_SAMPLE_SESSION_KEY) === '1';
       }
     } catch (e) {}
-    return '';
+    return false;
   }
 
-  function writeStoredKey(val) {
+  function setExplicitSampleMode(enabled) {
     try {
       if (typeof sessionStorage !== 'undefined' && sessionStorage) {
-        if (val && typeof sessionStorage.setItem === 'function') {
-          sessionStorage.setItem(SESSION_STORAGE_KEY, val);
-        } else if (!val && typeof sessionStorage.removeItem === 'function') {
-          sessionStorage.removeItem(SESSION_STORAGE_KEY);
+        if (enabled) {
+          sessionStorage.setItem(EXPLICIT_SAMPLE_SESSION_KEY, '1');
+        } else {
+          sessionStorage.removeItem(EXPLICIT_SAMPLE_SESSION_KEY);
         }
       }
     } catch (e) {}
   }
 
-  function scrubLocationHash() {
-    var cleanUrl = (window.location.pathname || '/fleet') + (window.location.search || '');
-    if (typeof history !== 'undefined' && history && typeof history.replaceState === 'function') {
-      history.replaceState(null, '', cleanUrl);
-    }
+  function writeStoredKey(val) {
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage) {
+        if (val) {
+          localStorage.setItem(ACTIVE_KEY_STORAGE_KEY, val);
+        } else {
+          localStorage.removeItem(ACTIVE_KEY_STORAGE_KEY);
+        }
+      }
+    } catch (e) {}
+    try {
+      if (typeof sessionStorage !== 'undefined' && sessionStorage) {
+        if (val) {
+          sessionStorage.setItem(SESSION_KEY_NAME, val);
+        } else {
+          sessionStorage.removeItem(SESSION_KEY_NAME);
+        }
+      }
+    } catch (e) {}
   }
 
-  function parseHashKey() {
-    var raw = window.location.hash ? window.location.hash.slice(1) : '';
-    if (!raw) return '';
-    if (raw.indexOf('key=') === 0) {
-      try {
-        return decodeURIComponent(raw.slice(4)).trim();
-      } catch (e) {
-        return raw.slice(4).trim();
+  function readStoredKey() {
+    if (isExplicitSampleMode()) return '';
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.getItem === 'function') {
+        var fromLocal = (localStorage.getItem(ACTIVE_KEY_STORAGE_KEY) || '').trim();
+        if (fromLocal) {
+          writeStoredKey(fromLocal);
+          return fromLocal;
+        }
+      }
+    } catch (e) {}
+    try {
+      if (typeof sessionStorage !== 'undefined' && sessionStorage && typeof sessionStorage.getItem === 'function') {
+        var fromSession = (sessionStorage.getItem(SESSION_KEY_NAME) || '').trim();
+        if (fromSession) {
+          writeStoredKey(fromSession);
+          return fromSession;
+        }
+      }
+    } catch (e) {}
+    var savedList = loadWorkspaces();
+    if (savedList.length > 0 && savedList[0] && savedList[0].auth_key) {
+      var fallbackKey = String(savedList[0].auth_key).trim();
+      if (fallbackKey) {
+        writeStoredKey(fallbackKey);
+        return fallbackKey;
       }
     }
-    var params = new URLSearchParams(raw);
-    var k = params.get('key');
-    if (k) return k.trim();
-    if (raw.indexOf('ovgpu_') === 0) return raw.trim();
     return '';
   }
 
-  function consumeFleetKey(explicitKey) {
-    var candidate = explicitKey !== undefined ? String(explicitKey || '').trim() : '';
-    var hashKey = parseHashKey();
-    if (hashKey) {
-      scrubLocationHash();
-      candidate = hashKey;
-    }
-    if (candidate) {
-      if (candidate.indexOf('ovgpu_wt_') === 0) {
+  function scrubLocationHash() {
+    try {
+      if (typeof history !== 'undefined' && history && typeof history.replaceState === 'function') {
+        var cleanUrl = (window.location.pathname || '/fleet') + (window.location.search || '');
+        history.replaceState(null, '', cleanUrl);
+      }
+    } catch (e) {}
+  }
+
+  function consumeHashOrStoredKey(explicitKey) {
+    if (typeof explicitKey === 'string') {
+      var trimmed = explicitKey.trim();
+      if (trimmed.indexOf('ovgpu_wt_') === 0) {
         writeStoredKey('');
         return { key: '', rejectedWriteToken: true };
       }
-      writeStoredKey(candidate);
-      return { key: candidate, rejectedWriteToken: false };
+      if (trimmed) {
+        setExplicitSampleMode(false);
+      }
+      writeStoredKey(trimmed);
+      return { key: trimmed, rejectedWriteToken: false };
     }
+
+    var rawHash = (window.location.hash || '').replace(/^#/, '');
+    if (rawHash) {
+      var params = new URLSearchParams(rawHash);
+      var fromHash = (params.get('key') || '').trim();
+      if (fromHash) {
+        scrubLocationHash();
+        if (fromHash.indexOf('ovgpu_wt_') === 0) {
+          writeStoredKey('');
+          return { key: '', rejectedWriteToken: true };
+        }
+        setExplicitSampleMode(false);
+        writeStoredKey(fromHash);
+        return { key: fromHash, rejectedWriteToken: false };
+      }
+    }
+
+    if (isExplicitSampleMode()) {
+      return { key: '', rejectedWriteToken: false, explicitSample: true };
+    }
+
     var stored = readStoredKey();
     if (stored.indexOf('ovgpu_wt_') === 0) {
       writeStoredKey('');
@@ -1093,474 +2807,1828 @@ table.slices-tbl {
     return { key: stored, rejectedWriteToken: false };
   }
 
-  function formatGibFromMb(mb) {
+  var fleetKey = '';
+  var fleetData = makeDemoState();
+  var activeTab = 'gpus';
+  var activePoolModel = 'all';
+  var activeEnrollTab = 'linux';
+  var activePolicyCodeTab = 'k8s';
+  var policyDirty = false;
+  var expandedGpus = { 'node-hopper-01::0': true };
+  var pollingEnabled = true;
+  var pollTimer = null;
+  var tickTimer = null;
+  var lastFetchedMs = 0;
+  var toastTimer = null;
+  var autoProvisionAttempted = false;
+  var manualActionSeq = 0;
+  var enrollMintInFlight = {};
+  var enrollMintFailed = {};
+
+  function getFleetPolicy() {
+    var raw = (fleetData && fleetData.policy) || {};
+    return {
+      default_policy: String(raw.default_policy || (fleetData && fleetData.default_policy) || 'binpack'),
+      default_mem_mb: Number(raw.default_mem_mb || 12288),
+      default_sm_pct: Number(raw.default_sm_pct || 50),
+      headroom_mb: Number(raw.headroom_mb !== undefined ? raw.headroom_mb : 0),
+      max_slices_per_gpu: Number(raw.max_slices_per_gpu || 8),
+      enforce_sm_cap: raw.enforce_sm_cap !== undefined ? Boolean(raw.enforce_sm_cap) : true
+    };
+  }
+
+  function syncRangeProgress(slider) {
+    if (!slider) return;
+    var minV = Number(slider.min || 0);
+    var maxV = Number(slider.max || 100);
+    var curV = Number(slider.value || minV);
+    var pct = maxV > minV ? Math.max(0, Math.min(100, ((curV - minV) / (maxV - minV)) * 100)) : 0;
+    if (slider.style && typeof slider.style.setProperty === 'function') {
+      slider.style.setProperty('--range-pct', pct.toFixed(1) + '%');
+    }
+  }
+
+  function lintCodeSnippet(code, lang) {
+    var str = String(code || '');
+    if (!str.trim()) return { ok: false, reason: 'Empty' };
+    var sq = 0;
+    var dq = 0;
+    var br = 0;
+    var cr = 0;
+    for (var i = 0; i < str.length; i++) {
+      var ch = str.charAt(i);
+      var prev = i > 0 ? str.charAt(i - 1) : '';
+      if (ch === "'" && prev !== '\\\\' && dq % 2 === 0) sq += 1;
+      else if (ch === '"' && prev !== '\\\\' && sq % 2 === 0) dq += 1;
+      else if (sq % 2 === 0 && dq % 2 === 0) {
+        if (ch === '[') br += 1;
+        else if (ch === ']') br -= 1;
+        else if (ch === '{') cr += 1;
+        else if (ch === '}') cr -= 1;
+      }
+      if (br < 0 || cr < 0) return { ok: false, reason: 'Unbalanced delimiter' };
+    }
+    if (sq % 2 !== 0 || dq % 2 !== 0 || br !== 0 || cr !== 0) {
+      return { ok: false, reason: 'Unbalanced delimiter' };
+    }
+    if (lang === 'yaml' && str.indexOf(':') === -1) {
+      return { ok: false, reason: 'Invalid YAML' };
+    }
+    return { ok: true, reason: 'Verified' };
+  }
+
+  function appendHighlightedLine(parentEl, line, lang) {
+    if (lang === 'yaml') {
+      var cmtIdx = line.indexOf('#');
+      if (line.trim().indexOf('#') === 0) {
+        parentEl.appendChild(el('span', 'tok-cmt', line));
+        return;
+      }
+      var colonIdx = line.indexOf(':');
+      if (colonIdx !== -1 && (cmtIdx === -1 || colonIdx < cmtIdx)) {
+        var left = line.slice(0, colonIdx + 1);
+        var right = line.slice(colonIdx + 1);
+        var leadMatch = left.match(/^(\\s*-\\s+|\\s*)/);
+        var lead = leadMatch ? leadMatch[0] : '';
+        var keyPart = left.slice(lead.length);
+        if (lead) parentEl.appendChild(document.createTextNode(lead));
+        parentEl.appendChild(el('span', 'tok-key', keyPart));
+        var rTrim = right.trim();
+        if (!rTrim) {
+          parentEl.appendChild(document.createTextNode(right));
+        } else if (rTrim.charAt(0) === '"' || rTrim.charAt(0) === "'") {
+          parentEl.appendChild(document.createTextNode(' '));
+          parentEl.appendChild(el('span', 'tok-str', rTrim));
+        } else if (/^[0-9.]+$/.test(rTrim)) {
+          parentEl.appendChild(document.createTextNode(' '));
+          parentEl.appendChild(el('span', 'tok-num', rTrim));
+        } else if (rTrim === 'true' || rTrim === 'false') {
+          parentEl.appendChild(document.createTextNode(' '));
+          parentEl.appendChild(el('span', 'tok-kw', rTrim));
+        } else {
+          parentEl.appendChild(el('span', 'tok-type', right));
+        }
+        return;
+      }
+    }
+
+    if (line.trim().indexOf('#') === 0) {
+      parentEl.appendChild(el('span', 'tok-cmt', line));
+      return;
+    }
+
+    var parts = line.split(/(\\s+)/);
+    for (var p = 0; p < parts.length; p++) {
+      var tok = parts[p];
+      if (!tok) continue;
+      if (/^\\s+$/.test(tok)) {
+        parentEl.appendChild(document.createTextNode(tok));
+      } else if (tok === '&&' || tok === '|' || tok === '--' || tok === '\\\\') {
+        parentEl.appendChild(el('span', 'tok-kw', tok));
+      } else if (/^(open-vgpu|curl|sh|python3|docker|helm|kubectl|sky|vllm)$/.test(tok)) {
+        parentEl.appendChild(el('span', 'tok-fn', tok));
+      } else if (/^(run|link|install|upgrade|launch|serve|share)$/.test(tok)) {
+        parentEl.appendChild(el('span', 'tok-kw', tok));
+      } else if (tok.indexOf('-') === 0) {
+        parentEl.appendChild(el('span', 'tok-flag', tok));
+      } else if (/^[A-Z0-9_]+=.*/.test(tok)) {
+        parentEl.appendChild(el('span', 'tok-env', tok));
+      } else if ((tok.charAt(0) === '"' && tok.charAt(tok.length - 1) === '"') || (tok.charAt(0) === "'" && tok.charAt(tok.length - 1) === "'") || tok.indexOf('https://') === 0 || tok.indexOf('oci://') === 0) {
+        parentEl.appendChild(el('span', 'tok-str', tok));
+      } else if (/^[0-9]+(\\.[0-9]+)?(%|g|m|GiB|MiB)?$/.test(tok)) {
+        parentEl.appendChild(el('span', 'tok-num', tok));
+      } else {
+        parentEl.appendChild(document.createTextNode(tok));
+      }
+    }
+  }
+
+  function renderCodeSnippet(preEl, lintEl, rawCode, lang) {
+    if (!preEl) return;
+    var clean = String(rawCode || '');
+    preEl.setAttribute('data-raw-code', clean);
+    var lint = lintCodeSnippet(clean, lang);
+    if (lintEl) {
+      lintEl.textContent = lint.ok ? '✓ Verified' : ('✗ ' + lint.reason);
+      lintEl.setAttribute('data-valid', lint.ok ? 'true' : 'false');
+    }
+    if (typeof Node !== 'undefined' && typeof document.createTextNode === 'function') {
+      clearChildren(preEl);
+      var lines = clean.split('\\n');
+      for (var i = 0; i < lines.length; i++) {
+        if (i > 0) preEl.appendChild(document.createTextNode('\\n'));
+        appendHighlightedLine(preEl, lines[i], lang);
+      }
+    } else {
+      preEl.textContent = clean;
+    }
+  }
+
+  function getRawCode(preEl) {
+    if (!preEl) return '';
+    return preEl.getAttribute('data-raw-code') || preEl.textContent || '';
+  }
+
+  function fmtGib(mb) {
     return (Number(mb || 0) / 1024).toFixed(1) + ' GiB';
   }
 
-  function copyWithFeedback(text, btn, orig) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).catch(function () {});
+  function fmtGibShort(mb) {
+    var g = Number(mb || 0) / 1024;
+    return (Math.round(g * 10) % 10 === 0 ? Math.round(g) : g.toFixed(1)) + ' GiB';
+  }
+
+  function shortGpuModel(name) {
+    var s = String(name || 'NVIDIA GPU')
+      .replace(/^NVIDIA\\s+/i, '')
+      .replace(/^GeForce\\s+/i, '')
+      .replace(/\\s+HBM[0-9a-z]*$/i, '')
+      .replace(/-SXM[0-9]+-/i, ' ')
+      .replace(/-PCIe-/i, ' ');
+    return s.length > 26 ? s.slice(0, 26) : s;
+  }
+
+  function shortHost(hostname) {
+    var raw = String(hostname || 'host');
+    var first = raw.split('.')[0];
+    return first || raw;
+  }
+
+  function fmtEventKind(kind) {
+    var map = {
+      'oom.contained': 'OOM fenced',
+      'workload.scheduled': 'Slice scheduled',
+      'workload.terminated': 'Slice released',
+      'node.joined': 'Node enrolled',
+      'node.cordoned': 'Node cordoned',
+      'node.draining': 'Node draining',
+      'node.active': 'Node active',
+      'node.removed': 'Node removed',
+      'token.created': 'Node token minted',
+      'fleet.created': 'Fleet created',
+      'fleet.settings_updated': 'Settings saved',
+      'fleet.updated': 'Settings saved'
+    };
+    return map[kind] || String(kind || 'Event').replace(/[._]/g, ' ');
+  }
+
+  function fmtRelativeAge(epochSec) {
+    var nowSec = Math.floor(Date.now() / 1000);
+    var diff = Math.max(0, nowSec - Number(epochSec || nowSec));
+    if (diff < 5) return 'now';
+    if (diff < 60) return diff + 's';
+    if (diff < 3600) return Math.floor(diff / 60) + 'm';
+    if (diff < 86400) return Math.floor(diff / 3600) + 'h';
+    return Math.floor(diff / 86400) + 'd';
+  }
+
+  function showToast(msg, kind) {
+    var banner = byId('toast-feedback');
+    if (!banner) return;
+    byId('toast-feedback-text').textContent = msg;
+    if (kind) {
+      banner.setAttribute('data-kind', kind);
+    } else {
+      banner.setAttribute('data-kind', 'ok');
     }
-    btn.textContent = 'Copied ✓';
-    setTimeout(function () { btn.textContent = orig; }, 1400);
+    banner.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      banner.hidden = true;
+    }, 5500);
+  }
+
+  function copyWithFeedback(text, btn, defaultLabel) {
+    if (!text) return;
+    try {
+      if (navigator && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(text);
+      }
+    } catch (e) {}
+    if (btn) {
+      btn.textContent = 'Copied';
+      setTimeout(function () {
+        btn.textContent = defaultLabel;
+      }, 1400);
+    }
+  }
+
+  function isOperatorCapable() {
+    if (!fleetData) return false;
+    if (fleetData.is_demo) return true;
+    return fleetData.role === 'operator' || fleetData.role === 'write' || fleetKey.indexOf('ovgpu_op_') === 0;
+  }
+
+  function isSimulatedNode(nd) {
+    if (!nd) return false;
+    return Boolean(nd.is_synthetic) || nd.execution_mode === 'simulated' || nd.label === 'test-heartbeat';
+  }
+
+  function getNodeExecMode(nd) {
+    if (!nd) return 'remote_exec';
+    if (isSimulatedNode(nd)) return 'simulated';
+    if (nd.execution_mode) return String(nd.execution_mode);
+    if (nd.surface === 'k8s_plugin') return 'k8s';
+    if (nd.allow_remote_exec === false) return 'telemetry_only';
+    return 'remote_exec';
+  }
+
+  function makeExecModeChip(nd) {
+    var mode = getNodeExecMode(nd);
+    if (mode === 'simulated') return el('span', 'chip chip-warn', 'Simulated');
+    if (mode === 'k8s') return el('span', 'chip', 'Kubernetes');
+    if (mode === 'telemetry_only') return el('span', 'chip', 'Telemetry Only');
+    return el('span', 'chip', 'Remote Exec');
+  }
+
+  function setViewTab(tabName) {
+    var tabs = ['gpus', 'workloads', 'policy', 'topology', 'enroll', 'events'];
+    if (tabs.indexOf(tabName) === -1) tabName = 'gpus';
+    activeTab = tabName;
+    for (var i = 0; i < tabs.length; i++) {
+      var t = tabs[i];
+      var selected = t === activeTab;
+      var tabBtn = byId('tab-' + t);
+      var navBtn = byId('nav-' + t);
+      var panel = byId('panel-' + t);
+      if (tabBtn) tabBtn.setAttribute('aria-selected', selected ? 'true' : 'false');
+      if (navBtn) {
+        if (selected) {
+          navBtn.setAttribute('aria-current', 'page');
+        } else {
+          navBtn.setAttribute('aria-current', 'false');
+        }
+      }
+      if (panel) panel.hidden = !selected;
+    }
+    var filterBar = byId('table-filters-bar');
+    if (filterBar) {
+      filterBar.hidden = activeTab === 'enroll' || activeTab === 'events' || activeTab === 'policy';
+    }
+    if (activeTab === 'policy') {
+      updatePolicyPreviewLive();
+    }
   }
 
   function updateFreshnessLabel() {
     var ind = byId('freshness-indicator');
+    var railConn = byId('rail-conn-line');
+    var railLabel = byId('rail-conn-label');
+    if (ind) ind.hidden = true;
     if (!fleetKey) {
-      ind.textContent = 'Demo preview (no #key set)';
+      if (railConn) railConn.setAttribute('data-live', 'false');
+      if (railLabel) railLabel.textContent = 'Preview';
       return;
     }
-    if (!lastFetchedMs) {
-      ind.textContent = 'Connecting…';
+    if (railConn) railConn.setAttribute('data-live', 'true');
+    if (railLabel) railLabel.textContent = isOperatorCapable() ? 'Live' : 'Read-only';
+  }
+
+  function renderWorkspaceSelect() {
+    var sel = byId('fleet-workspace-select');
+    if (!sel) return;
+    clearChildren(sel);
+
+    var list = loadWorkspaces();
+    for (var i = 0; i < list.length; i++) {
+      var w = list[i];
+      var opt = el('option', '', w.name + (w.role === 'operator' ? '' : ' · Read-only'));
+      opt.value = w.auth_key;
+      if (fleetKey && w.auth_key === fleetKey) opt.selected = true;
+      sel.appendChild(opt);
+    }
+
+    if (fleetKey && !findActiveWorkspace(fleetKey, fleetData && fleetData.fleet_id)) {
+      var customOpt = el('option', '', (fleetData && !fleetData.is_demo ? fleetData.name : 'Connected Fleet'));
+      customOpt.value = fleetKey;
+      customOpt.selected = true;
+      sel.appendChild(customOpt);
+    }
+
+    var sampleOpt = el('option', '', 'Sample Preview');
+    sampleOpt.value = '__sample__';
+    if (!fleetKey) sampleOpt.selected = true;
+    sel.appendChild(sampleOpt);
+
+    var createOpt = el('option', '', '+ New Fleet…');
+    createOpt.value = '__create__';
+    sel.appendChild(createOpt);
+  }
+
+  function buildEnrollCommand(kind) {
+    var ws = findActiveWorkspace(fleetKey, fleetData && fleetData.fleet_id);
+    var wt = (ws && ws.enroll_token) ? ws.enroll_token : 'ovgpu_wt_YOUR_FLEET_TOKEN';
+    var origin = (typeof window !== 'undefined' && window.location && window.location.origin) ? window.location.origin : DEFAULT_HUB_ORIGIN;
+    var isCustomOrigin = origin !== DEFAULT_HUB_ORIGIN;
+    var remoteBox = byId('enroll-allow-remote-exec');
+    var remoteFlag = (remoteBox && remoteBox.checked) ? ' --allow-remote-exec' : '';
+    var envPrefix = isCustomOrigin ? ('OPEN_VGPU_HUB_URL=' + origin + ' ') : '';
+
+    if (kind === 'cli') {
+      return 'python3 -m venv ~/.open-vgpu && ~/.open-vgpu/bin/pip install -U open-vgpu && ' +
+        envPrefix + '~/.open-vgpu/bin/open-vgpu link --daemon' + remoteFlag + ' --token ' + wt;
+    }
+    if (kind === 'docker') {
+      var dockerHubEnv = isCustomOrigin ? (' -e OPEN_VGPU_HUB_URL=' + origin) : '';
+      return 'docker run -d --restart unless-stopped --name open-vgpu-agent --gpus all --uts=host -v /var/lib/open-vgpu:/var/lib/open-vgpu -e OPEN_VGPU_STATE_DIR=/var/lib/open-vgpu' +
+        dockerHubEnv + ' ghcr.io/nodus-compute/open-vgpu:latest link --watch' + remoteFlag + ' --token ' + wt;
+    }
+    if (kind === 'k8s') {
+      var helmCmd = 'helm upgrade --install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu --namespace kube-system --set webhook.enabled=true --set fleet.writeToken=' + wt;
+      if (isCustomOrigin) {
+        helmCmd += ' --set fleet.hubUrl=' + origin;
+      }
+      return helmCmd;
+    }
+    return 'curl -fsSL ' + origin + '/install.sh | sh && ' +
+      envPrefix + 'open-vgpu link --daemon' + remoteFlag + ' --token ' + wt;
+  }
+
+  function renderEnrollmentPanel() {
+    var tabs = ['linux', 'cli', 'docker', 'k8s'];
+    for (var i = 0; i < tabs.length; i++) {
+      var btn = byId('enroll-tab-' + tabs[i]);
+      if (btn) {
+        btn.className = tabs[i] === activeEnrollTab ? 'btn btn-xs btn-primary' : 'btn btn-xs';
+      }
+    }
+    if (byId('enroll-code-lang')) {
+      byId('enroll-code-lang').textContent = activeEnrollTab === 'k8s' ? 'Helm' : (activeEnrollTab === 'docker' ? 'Docker' : 'Shell');
+    }
+    renderCodeSnippet(byId('enroll-code-well'), byId('enroll-code-lint'), buildEnrollCommand(activeEnrollTab), 'sh');
+    renderCodeSnippet(byId('empty-install-snippet'), byId('empty-install-lint'), buildEnrollCommand('linux'), 'sh');
+
+    var ws = findActiveWorkspace(fleetKey, fleetData && fleetData.fleet_id);
+    if (byId('link-cli-snippet')) {
+      var linkCliStr = (ws && ws.enroll_token && !(fleetData && fleetData.is_demo))
+        ? buildEnrollCommand('cli')
+        : 'python3 -m venv ~/.open-vgpu && ~/.open-vgpu/bin/pip install -U open-vgpu && ~/.open-vgpu/bin/open-vgpu link --daemon';
+      renderCodeSnippet(byId('link-cli-snippet'), null, linkCliStr, 'sh');
+    }
+    var origin = (typeof window !== 'undefined' && window.location && window.location.origin) ? window.location.origin : DEFAULT_HUB_ORIGIN;
+    var vk = (ws && ws.view_key) ? ws.view_key : (fleetKey.indexOf('ovgpu_vk_') === 0 ? fleetKey : '');
+    var op = (ws && ws.operator_key) ? ws.operator_key : (fleetKey.indexOf('ovgpu_op_') === 0 ? fleetKey : '');
+    var wt = (ws && ws.enroll_token) ? ws.enroll_token : '';
+
+    byId('share-view-url-input').value = vk ? (origin + '/fleet#key=' + vk) : 'Create a live fleet for share link';
+    byId('operator-key-display').value = op || (fleetData.is_demo ? 'ovgpu_op_sample_preview_mode' : '');
+    if (byId('enroll-token-display')) {
+      byId('enroll-token-display').value = wt || (fleetData.is_demo ? 'ovgpu_wt_sample_preview_mode' : '');
+    }
+    if (byId('rotate-enroll-token-btn')) {
+      byId('rotate-enroll-token-btn').disabled = !isOperatorCapable() || Boolean(fleetData && fleetData.is_demo);
+    }
+    byId('settings-fleet-name').value = (fleetData && fleetData.name) ? fleetData.name : '';
+    byId('settings-default-policy').value = (fleetData && fleetData.default_policy) ? fleetData.default_policy : 'binpack';
+    byId('save-settings-btn').disabled = !isOperatorCapable();
+    byId('enroll-seed-test-btn').disabled = !isOperatorCapable();
+  }
+
+  function apiFetch(path, method, payload) {
+    var headers = { 'Accept': 'application/json' };
+    if (fleetKey) headers['Authorization'] = 'Bearer ' + fleetKey;
+    if (payload !== undefined) headers['Content-Type'] = 'application/json';
+    return fetch(path, {
+      method: method || 'GET',
+      headers: headers,
+      body: payload !== undefined ? JSON.stringify(payload) : undefined
+    });
+  }
+
+  function mintEnrollToken(isManualRotate) {
+    if (!fleetKey || !fleetData || fleetData.is_demo || !isOperatorCapable()) return;
+    var fid = fleetData.fleet_id || '';
+    if (!isManualRotate && (enrollMintInFlight[fid] || enrollMintFailed[fid])) return;
+    enrollMintInFlight[fid] = true;
+    apiFetch('/api/v1/fleet/enroll-token', 'POST', {
+      label: isManualRotate ? 'console-rotated' : 'console-auto'
+    }).then(function (res) {
+      return res.json().then(function (body) { return { ok: res.ok, body: body }; });
+    }).then(function (out) {
+      enrollMintInFlight[fid] = false;
+      if (!out.ok || !out.body || !out.body.ok || !out.body.write_token) {
+        enrollMintFailed[fid] = true;
+        if (isManualRotate) {
+          showToast((out.body && out.body.error) || 'Could not mint node token', 'error');
+        }
+        renderEnrollmentPanel();
+        return;
+      }
+      delete enrollMintFailed[fid];
+      upsertWorkspace({
+        fleet_id: fleetData.fleet_id,
+        name: fleetData.name,
+        auth_key: fleetKey,
+        role: fleetData.role || 'operator',
+        enroll_token: out.body.write_token
+      });
+      renderEnrollmentPanel();
+      if (isManualRotate) {
+        showToast('Minted new node enrollment token.', 'ok');
+      }
+    }).catch(function () {
+      enrollMintInFlight[fid] = false;
+      enrollMintFailed[fid] = true;
+      if (isManualRotate) {
+        showToast('Network error minting node token', 'error');
+      }
+      renderEnrollmentPanel();
+    });
+  }
+
+  function createLiveFleet(requestedName, opts) {
+    var silentFallback = Boolean(opts && opts.silentFallback);
+    var expectedSeq = opts && opts.expectedSeq;
+    if (!silentFallback) {
+      manualActionSeq += 1;
+      setExplicitSampleMode(false);
+    }
+    var cleanName = String(requestedName || '').trim() || 'Production GPU Fleet';
+    fetch('/api/v1/fleet/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ name: cleanName })
+    }).then(function (res) {
+      return res.json().then(function (body) { return { ok: res.ok, status: res.status, body: body }; });
+    }).then(function (out) {
+      if (expectedSeq !== undefined && manualActionSeq !== expectedSeq) return;
+      if (!out.ok || !out.body || !out.body.ok) {
+        if (!silentFallback) {
+          showToast((out.body && out.body.error) || 'Could not create fleet', 'error');
+        }
+        return;
+      }
+      var reg = out.body;
+      var activeAuthKey = reg.operator_key || reg.view_key;
+      upsertWorkspace({
+        fleet_id: reg.fleet_id,
+        name: reg.name,
+        auth_key: activeAuthKey,
+        view_key: reg.view_key || '',
+        operator_key: reg.operator_key || '',
+        enroll_token: reg.write_token || '',
+        role: reg.operator_key ? 'operator' : 'view'
+      });
+      if (!silentFallback) {
+        closeModal(byId('connect-modal'));
+        showToast('Created live fleet "' + reg.name + '". Copy the enrollment command or send a verification heartbeat.', 'ok');
+      }
+      startOrResetMode(activeAuthKey);
+    }).catch(function () {
+      if (!silentFallback) {
+        showToast('Network error while creating fleet', 'error');
+      }
+    });
+  }
+
+  function autoProvisionIfNeeded() {
+    if (autoProvisionAttempted || fleetKey || isExplicitSampleMode()) return;
+    autoProvisionAttempted = true;
+    createLiveFleet('default-fleet', { silentFallback: true, expectedSeq: manualActionSeq });
+  }
+
+  function seedVerificationNode() {
+    if (fleetData && fleetData.is_demo) {
+      showToast('Sample fleet already includes 3 preview nodes. Click "Create Live Fleet" to test persistent storage.', 'warn');
       return;
     }
-    var sec = Math.max(0, Math.floor((Date.now() - lastFetchedMs) / 1000));
-    ind.textContent = 'Synced ' + sec + 's ago' + (pollingEnabled ? ' · Live 5s' : ' · Paused');
+    apiFetch('/api/v1/fleet/test-node', 'POST', {}).then(function (res) {
+      return res.json();
+    }).then(function (body) {
+      if (!body || !body.ok) {
+        showToast((body && body.error) || 'Unable to create simulated node', 'error');
+        return;
+      }
+      expandedGpus['verify-h100-node-01::0'] = true;
+      showToast('Added simulated test host verify-h100-node-01 (2x H100 80GB). Connect a physical GPU host anytime in Enroll.', 'ok');
+      setViewTab('gpus');
+      fetchLiveFleet();
+    }).catch(function () {
+      showToast('Network error while creating simulated node', 'error');
+    });
   }
 
-  function openLauncher(node, gpu) {
-    var freeMb = Math.max(1024, Number(gpu.free_mb || Math.max(0, (gpu.allocatable_mb || gpu.total_mb || 8192) - (gpu.reserved_mb || 0))));
-    var defaultMb = Math.min(freeMb, Math.max(1024, Math.floor(freeMb / 2 / 1024) * 1024 || 1024));
-    launcherTarget = { node: node, gpu: gpu, freeMb: freeMb };
-    byId('launcher-gpu-context').textContent =
-      'Node: ' + node.hostname + ' · GPU ' + gpu.index + ' (' + gpu.name + ') · Free allocatable VRAM: ' +
-      gpu.free_mb + ' MiB (' + formatGibFromMb(gpu.free_mb) + ')';
-    var slider = byId('launcher-mem-slider');
-    slider.min = '512';
-    slider.max = String(Math.max(1024, freeMb));
-    slider.step = '512';
-    slider.value = String(defaultMb);
-    updateLauncherCode();
-    byId('launcher-modal').hidden = false;
+  function removeAllSimulatedNodes() {
+    if (!isOperatorCapable()) return;
+    var nodes = (fleetData && fleetData.nodes) || [];
+    var simNodes = nodes.filter(isSimulatedNode);
+    if (simNodes.length === 0) return;
+    Promise.all(simNodes.map(function (nd) {
+      return apiFetch('/api/v1/fleet/nodes/' + encodeURIComponent(nd.node_id), 'DELETE');
+    })).then(function () {
+      showToast('Removed simulated test host.', 'ok');
+      fetchLiveFleet();
+    }).catch(function () {
+      showToast('Network error removing simulated host', 'error');
+    });
   }
 
-  function updateLauncherCode() {
-    if (!launcherTarget) return;
-    var memMb = parseInt(byId('launcher-mem-slider').value, 10) || 2048;
-    var gibStr = (memMb / 1024).toFixed(memMb % 1024 === 0 ? 0 : 1);
-    byId('launcher-mem-label').textContent = memMb + ' MiB (' + (memMb / 1024).toFixed(1) + ' GiB)';
+  function updateNodeSchedulable(nodeId, nextState) {
+    if (!isOperatorCapable()) {
+      showToast('Read-only view key cannot modify nodes. Connect with an operator key.', 'warn');
+      return;
+    }
+    if (fleetData && fleetData.is_demo) {
+      var nodes = fleetData.nodes || [];
+      for (var i = 0; i < nodes.length; i++) {
+        if (nodes[i].node_id === nodeId) {
+          nodes[i].schedulable = nextState;
+          fleetData.events.unshift({
+            event_id: fleetData.events.length + 1,
+            kind: 'node.' + nextState,
+            severity: nextState === 'active' ? 'info' : 'warn',
+            actor: 'sample',
+            subject: nodes[i].hostname,
+            detail: 'Scheduling state updated to ' + nextState,
+            created_at: Math.floor(Date.now() / 1000)
+          });
+          break;
+        }
+      }
+      recomputeDemoSummary(fleetData);
+      renderFleet();
+      showToast('Node ' + nodeId + ' set to ' + nextState + ' (sample preview).', 'ok');
+      return;
+    }
 
-    var gpuIdx = launcherTarget.gpu.index;
-    var host = String(launcherTarget.node.hostname || 'gpu-node').replace(/[^a-zA-Z0-9.-]/g, '_');
+    apiFetch('/api/v1/fleet/nodes/' + encodeURIComponent(nodeId), 'PATCH', { schedulable: nextState })
+      .then(function (r) { return r.json(); })
+      .then(function (body) {
+        if (!body || !body.ok) {
+          showToast((body && body.error) || 'Failed to update node', 'error');
+          return;
+        }
+        showToast('Node ' + nodeId + ' marked ' + nextState + '.', 'ok');
+        fetchLiveFleet();
+      }).catch(function () {
+        showToast('Network error updating node', 'error');
+      });
+  }
 
-    var cli = [
-      '# Run isolated ' + memMb + ' MiB workload on ' + host + ' (GPU ' + gpuIdx + ')',
-      'open-vgpu slice run --gpu ' + gpuIdx + ' --mem ' + memMb + 'm -- python3 train_or_serve.py'
-    ].join('\\n');
+  function removeFleetNode(nodeId) {
+    if (!isOperatorCapable()) {
+      showToast('Read-only view key cannot remove nodes.', 'warn');
+      return;
+    }
+    if (fleetData && fleetData.is_demo) {
+      fleetData.nodes = (fleetData.nodes || []).filter(function (n) { return n.node_id !== nodeId; });
+      fleetData.events.unshift({
+        event_id: fleetData.events.length + 1,
+        kind: 'node.removed',
+        severity: 'info',
+        actor: 'sample',
+        subject: nodeId,
+        detail: 'Removed node from sample inventory',
+        created_at: Math.floor(Date.now() / 1000)
+      });
+      recomputeDemoSummary(fleetData);
+      renderFleet();
+      showToast('Removed node ' + nodeId + ' from sample preview.', 'ok');
+      return;
+    }
 
-    var k8s = [
+    apiFetch('/api/v1/fleet/nodes/' + encodeURIComponent(nodeId), 'DELETE')
+      .then(function (r) { return r.json(); })
+      .then(function (body) {
+        if (!body || !body.ok) {
+          showToast((body && body.error) || 'Failed to remove node', 'error');
+          return;
+        }
+        showToast('Removed node ' + nodeId + '.', 'ok');
+        fetchLiveFleet();
+      }).catch(function () {
+        showToast('Network error removing node', 'error');
+      });
+  }
+
+  function releaseWorkload(sliceId, nodeId, gpuIndex, forceClear) {
+    if (!isOperatorCapable()) {
+      showToast('Read-only view key cannot release slices.', 'warn');
+      return;
+    }
+    if (fleetData && fleetData.is_demo) {
+      var nodes = fleetData.nodes || [];
+      for (var n = 0; n < nodes.length; n++) {
+        if (nodeId && nodes[n].node_id !== nodeId) continue;
+        var gpus = nodes[n].gpus || [];
+        for (var g = 0; g < gpus.length; g++) {
+          if (gpuIndex !== undefined && Number(gpus[g].index) !== Number(gpuIndex)) continue;
+          gpus[g].slices = (gpus[g].slices || []).filter(function (s) {
+            return (s.slice_id || s.id || s.name) !== sliceId;
+          });
+        }
+      }
+      fleetData.events.unshift({
+        event_id: fleetData.events.length + 1,
+        kind: 'workload.terminated',
+        severity: 'info',
+        actor: 'sample',
+        subject: sliceId,
+        detail: 'Released fractional slice reservation',
+        created_at: Math.floor(Date.now() / 1000)
+      });
+      recomputeDemoSummary(fleetData);
+      renderFleet();
+      showToast('Released slice ' + sliceId + '.', 'ok');
+      return;
+    }
+
+    var delPath = '/api/v1/fleet/workloads/' + encodeURIComponent(sliceId);
+    var qParts = [];
+    if (nodeId) qParts.push('node_id=' + encodeURIComponent(nodeId));
+    if (forceClear) qParts.push('force=1');
+    if (qParts.length > 0) delPath += '?' + qParts.join('&');
+    apiFetch(delPath, 'DELETE')
+      .then(function (r) { return r.json(); })
+      .then(function (body) {
+        if (!body || !body.ok) {
+          showToast((body && body.error) || 'Could not release workload', 'error');
+          return;
+        }
+        showToast(body.pruned_immediately ? ('Cleared slice ' + sliceId + '.') : ('Stop signal queued for ' + sliceId + '.'), 'ok');
+        fetchLiveFleet();
+      }).catch(function () {
+        showToast('Network error releasing workload', 'error');
+      });
+  }
+
+  function getReferenceGpuSpec() {
+    var nodes = (fleetData && fleetData.nodes) || [];
+    for (var n = 0; n < nodes.length; n++) {
+      var gpus = nodes[n].gpus || [];
+      if (gpus.length > 0) {
+        var g0 = gpus[0];
+        return {
+          total_mb: Math.max(4096, Number(g0.allocatable_mb || g0.total_mb || 81920)),
+          model: shortGpuModel(g0.name)
+        };
+      }
+    }
+    return { total_mb: 81920, model: 'H100 80GB' };
+  }
+
+  function syncPolicyInputsFromFleet() {
+    if (policyDirty) return;
+    var pol = getFleetPolicy();
+    var ref = getReferenceGpuSpec();
+    var memSlider = byId('policy-mem-slider');
+    var smSlider = byId('policy-sm-slider');
+    var headSlider = byId('policy-headroom-slider');
+    var maxSlSlider = byId('policy-max-slices-slider');
+    var sel = byId('policy-default-select');
+    var enfBox = byId('policy-enforce-sm-checkbox');
+
+    if (sel) sel.value = pol.default_policy;
+    if (memSlider) {
+      memSlider.max = String(Math.max(24576, ref.total_mb));
+      memSlider.value = String(Math.min(Number(memSlider.max), Math.max(2048, pol.default_mem_mb)));
+    }
+    if (smSlider) smSlider.value = String(Math.min(100, Math.max(10, pol.default_sm_pct)));
+    if (headSlider) headSlider.value = String(Math.min(16384, Math.max(0, pol.headroom_mb)));
+    if (maxSlSlider) maxSlSlider.value = String(Math.min(16, Math.max(1, pol.max_slices_per_gpu)));
+    if (enfBox) enfBox.checked = pol.enforce_sm_cap;
+    if (byId('save-policy-btn')) byId('save-policy-btn').disabled = !isOperatorCapable();
+    updatePolicyPreviewLive();
+  }
+
+  function buildPolicyOrchestratorCode(kind, cfg) {
+    var memMb = cfg.memMb;
+    var smPct = cfg.smPct;
+    var policy = cfg.policy;
+    var memGib = Math.max(1, Math.round(memMb / 1024));
+    var gpuFrac = Math.max(0.1, Math.min(1, Math.round((1 / Math.max(1, cfg.packCount)) * 100) / 100));
+
+    if (kind === 'skypilot') {
+      return [
+        '# SkyPilot automated fractional packing task',
+        'name: open-vgpu-auto-slice',
+        'resources:',
+        '  accelerators: H100:' + gpuFrac,
+        'run: |',
+        '  open-vgpu run -g 0 -m ' + memGib + 'g --sm ' + smPct + '% -- python3 serve.py'
+      ].join('\\n');
+    }
+    if (kind === 'docker') {
+      return [
+        '# Docker & vLLM (cuMemGetInfo reports exact ' + memGib + ' GiB slice)',
+        'docker run --rm --gpus all \\\\',
+        '  -v /usr/local/lib/libopenvgpu.so:/usr/local/lib/libopenvgpu.so:ro \\\\',
+        '  -e LD_PRELOAD=/usr/local/lib/libopenvgpu.so \\\\',
+        '  -e CUDA_DEVICE_MEMORY_LIMIT_0=' + memGib + 'g \\\\',
+        '  -e CUDA_DEVICE_SM_LIMIT=' + smPct + ' \\\\',
+        '  vllm/vllm-openai:latest --model Qwen/Qwen3-8B'
+      ].join('\\n');
+    }
+    if (kind === 'cli') {
+      return [
+        '# Synced hosts inherit ' + memGib + ' GiB / ' + smPct + '% SM automatically without flags',
+        'open-vgpu run -- python3 serve.py',
+        '',
+        '# Or override explicitly per job',
+        'open-vgpu run -g 0 -m ' + memGib + 'g --sm ' + smPct + '% -- python3 serve.py'
+      ].join('\\n');
+    }
+    var lines = [
+      '# MutatingWebhook injects fleet defaults (' + memGib + ' GiB / ' + smPct + '% SM) when omitted',
       'apiVersion: v1',
       'kind: Pod',
       'metadata:',
-      '  name: slice-gpu' + gpuIdx + '-' + memMb + 'm',
-      '  annotations:',
-      '    open-vgpu.nodus.ai/memory-mb: "' + memMb + '"',
-      '    open-vgpu.nodus.ai/policy: "binpack"',
+      '  name: inference-worker'
+    ];
+    if (policy === 'binpack' || policy === 'spread') {
+      lines.push('  annotations:');
+      lines.push('    open-vgpu.ai/scheduler-policy: "' + policy + '"');
+    }
+    lines.push(
       'spec:',
-      '  nodeSelector:',
-      '    kubernetes.io/hostname: "' + host + '"',
-      '  restartPolicy: Never',
       '  containers:',
       '    - name: worker',
-      '      image: nvcr.io/nvidia/pytorch:25.01-py3',
-      '      command: ["python3", "-c", "import torch; print(torch.cuda.mem_get_info())"]',
+      '      image: vllm/vllm-openai:latest',
       '      resources:',
       '        limits:',
-      '          open-vgpu.ai/gpu: "1"'
-    ].join('\\n');
-
-    byId('launcher-cli-code').textContent = cli;
-    byId('launcher-k8s-code').textContent = k8s;
+      '          open-vgpu.ai/gpu: "1"',
+      '          open-vgpu.ai/gpumem: "' + memMb + '"',
+      '          open-vgpu.ai/gpucores: "' + smPct + '"'
+    );
+    return lines.join('\\n');
   }
 
-  function renderInspector(box, slice, gpu) {
-    clearChildren(box);
-    if (!slice) {
-      var hint = el('div', 'inspector-meta', gpu.slices && gpu.slices.length > 0
-        ? 'Hover or click any colored HBM slice segment above to inspect owner, live VRAM, and policy.'
-        : '0 active slices on this GPU — 100% allocatable HBM open for fractional scheduling.');
-      box.appendChild(hint);
-      return;
+  function updatePolicyPreviewLive() {
+    var memSlider = byId('policy-mem-slider');
+    var smSlider = byId('policy-sm-slider');
+    var headSlider = byId('policy-headroom-slider');
+    var maxSlSlider = byId('policy-max-slices-slider');
+    var sel = byId('policy-default-select');
+    var enfBox = byId('policy-enforce-sm-checkbox');
+    if (!memSlider || !smSlider) return;
+
+    syncRangeProgress(memSlider);
+    syncRangeProgress(smSlider);
+    syncRangeProgress(headSlider);
+    syncRangeProgress(maxSlSlider);
+
+    var memMb = Number(memSlider.value || 12288);
+    var smPct = Number(smSlider.value || 50);
+    var headMb = Number((headSlider && headSlider.value) || 0);
+    var maxSlices = Number((maxSlSlider && maxSlSlider.value) || 8);
+    var policy = (sel && sel.value) || 'binpack';
+    var enforceSm = enfBox ? Boolean(enfBox.checked) : true;
+
+    if (byId('policy-mem-val')) byId('policy-mem-val').textContent = fmtGibShort(memMb);
+    if (byId('policy-sm-val')) byId('policy-sm-val').textContent = smPct + '%';
+    if (byId('policy-headroom-val')) byId('policy-headroom-val').textContent = fmtGibShort(headMb);
+    if (byId('policy-max-slices-val')) byId('policy-max-slices-val').textContent = String(maxSlices);
+
+    var ref = getReferenceGpuSpec();
+    var effectiveTotalMb = policy === 'vmm-balloon' ? Math.round(ref.total_mb * 1.35) : Math.max(1024, ref.total_mb - headMb);
+    var fitByVram = Math.max(0, Math.floor(effectiveTotalMb / Math.max(1024, memMb)));
+    var fitBySm = (enforceSm && policy !== 'green-context' && policy !== 'vmm-balloon')
+      ? Math.max(0, Math.floor(100 / Math.max(5, smPct)))
+      : maxSlices;
+    var packCount = Math.max(1, Math.min(maxSlices, fitByVram, fitBySm));
+    if (memMb > effectiveTotalMb) packCount = 0;
+
+    if (byId('policy-gpu-title')) {
+      byId('policy-gpu-title').textContent = ref.model + ' · ' + fmtGibShort(ref.total_mb);
     }
-    var top = el('div', 'inspector-top');
-    var sName = slice.name || slice.slice_id || slice.id || 'slice';
-    var sId = slice.slice_id || slice.id || '';
-    top.appendChild(el('span', '', sName + (sId && sId !== sName ? ' (' + sId + ')' : '')));
-    var resMb = Number(slice.mem_limit_mb ?? slice.reserved_mb ?? slice.memory_mb ?? 0);
-    var usedMb = Number(slice.mem_used_mb ?? slice.used_mb ?? resMb);
-    top.appendChild(el('span', '', resMb + ' MiB cap · ' + usedMb + ' MiB used'));
+    if (byId('policy-pack-badge')) {
+      byId('policy-pack-badge').textContent = packCount + '.0× / GPU';
+    }
 
-    var meta = el('div', 'inspector-meta');
-    var comp = Number(slice.compute_pct ?? 0);
-    var owner = slice.owner || slice.pod || 'local';
-    var policy = slice.policy || 'hard_cap';
-    meta.textContent = 'Owner: ' + owner + ' · SM share: ' + comp + '% · Policy: ' + policy;
+    var vBar = byId('policy-vram-bar');
+    if (vBar) {
+      clearChildren(vBar);
+      var denomMb = Math.max(ref.total_mb, packCount * memMb + headMb);
+      for (var i = 0; i < packCount; i++) {
+        var seg = el('div', 'live-gpu-seg');
+        seg.style.width = ((memMb / denomMb) * 100).toFixed(2) + '%';
+        seg.style.background = SEG_COLORS[i % SEG_COLORS.length];
+        seg.title = 'Auto-slice ' + (i + 1) + ' · ' + fmtGibShort(memMb);
+        vBar.appendChild(seg);
+      }
+      if (headMb > 0) {
+        var hSeg = el('div', 'live-gpu-seg live-gpu-seg-headroom');
+        hSeg.style.width = ((headMb / denomMb) * 100).toFixed(2) + '%';
+        hSeg.title = 'CUDA headroom · ' + fmtGibShort(headMb);
+        vBar.appendChild(hSeg);
+      }
+    }
 
-    box.appendChild(top);
-    box.appendChild(meta);
+    var usedAutoMb = packCount * memMb;
+    var freeAutoMb = Math.max(0, ref.total_mb - headMb - usedAutoMb);
+    if (byId('policy-vram-caption')) {
+      byId('policy-vram-caption').textContent = packCount > 0
+        ? (packCount + ' × ' + fmtGibShort(memMb) + (headMb > 0 ? (' + ' + fmtGibShort(headMb) + ' guard') : '') + ' · ' + fmtGibShort(freeAutoMb) + ' free')
+        : 'Slice exceeds allocatable GPU VRAM';
+    }
+
+    var smBar = byId('policy-sm-bar');
+    var totalAutoSm = packCount * smPct;
+    var smDenom = Math.max(100, totalAutoSm);
+    if (smBar) {
+      clearChildren(smBar);
+      for (var s = 0; s < packCount; s++) {
+        var sSeg = el('div', 'live-gpu-seg');
+        sSeg.style.width = ((smPct / smDenom) * 100).toFixed(2) + '%';
+        sSeg.style.background = SEG_COLORS[s % SEG_COLORS.length];
+        smBar.appendChild(sSeg);
+      }
+    }
+    if (byId('policy-sm-caption')) {
+      byId('policy-sm-caption').textContent = packCount + ' × ' + smPct + '% = ' + totalAutoSm + '% SM' + (enforceSm ? ' (100% cap)' : ' (shared)');
+    }
+
+    var pTabs = ['k8s', 'skypilot', 'docker', 'cli'];
+    for (var t = 0; t < pTabs.length; t++) {
+      var tb = byId('policy-tab-' + pTabs[t]);
+      if (tb) tb.className = pTabs[t] === activePolicyCodeTab ? 'btn btn-xs btn-primary' : 'btn btn-xs';
+    }
+    var langType = (activePolicyCodeTab === 'k8s' || activePolicyCodeTab === 'skypilot') ? 'yaml' : 'sh';
+    if (byId('policy-code-lang')) {
+      byId('policy-code-lang').textContent = langType === 'yaml' ? 'YAML' : 'Shell';
+    }
+    var snippet = buildPolicyOrchestratorCode(activePolicyCodeTab, {
+      memMb: memMb,
+      smPct: smPct,
+      policy: policy,
+      packCount: packCount
+    });
+    renderCodeSnippet(byId('policy-code-well'), byId('policy-code-lint'), snippet, langType);
+  }
+
+  function resolveLauncherTargetContext(targetVal) {
+    var nodes = (fleetData && fleetData.nodes) || [];
+    var pol = getFleetPolicy();
+    var parts = String(targetVal || '::0').split('::');
+    var nodeId = parts[0] || '';
+    var gpuIdx = Number(parts[1] || 0);
+
+    if (nodeId) {
+      for (var n = 0; n < nodes.length; n++) {
+        if (nodes[n].node_id === nodeId) {
+          var gpus = nodes[n].gpus || [];
+          for (var g = 0; g < gpus.length; g++) {
+            if (Number(gpus[g].index) === gpuIdx) {
+              return { node: nodes[n], gpu: gpus[g], isAuto: false, policy: pol };
+            }
+          }
+        }
+      }
+    }
+
+    var best = null;
+    for (var i = 0; i < nodes.length; i++) {
+      var nd = nodes[i];
+      if (nd.schedulable && nd.schedulable !== 'active') continue;
+      if (nd.online === false && !isSimulatedNode(nd)) continue;
+      var mode = getNodeExecMode(nd);
+      if (mode === 'k8s' || mode === 'telemetry_only') continue;
+      var ng = nd.gpus || [];
+      for (var j = 0; j < ng.length; j++) {
+        if (ng[j].healthy === false) continue;
+        var fMb = Number(ng[j].free_mb || 0);
+        if (!best || fMb > best.freeMb) {
+          best = { node: nd, gpu: ng[j], freeMb: fMb, isAuto: true, policy: pol };
+        }
+      }
+    }
+    return best || { node: null, gpu: null, isAuto: true, policy: pol };
+  }
+
+  function populateLauncherTargets(preselectKey) {
+    var sel = byId('launcher-target-select');
+    if (!sel) return;
+    clearChildren(sel);
+
+    var pol = getFleetPolicy();
+    var nodes = (fleetData && fleetData.nodes) || [];
+    var maxFleetAllocMb = 0;
+    var maxFleetFreeMb = 0;
+    for (var p = 0; p < nodes.length; p++) {
+      var pGpus = nodes[p].gpus || [];
+      for (var pg = 0; pg < pGpus.length; pg++) {
+        var pgAlloc = Number(pGpus[pg].allocatable_mb || pGpus[pg].total_mb || 0);
+        var pgFree = Number(pGpus[pg].free_mb || 0);
+        if (pgAlloc > maxFleetAllocMb) maxFleetAllocMb = pgAlloc;
+        if ((!nodes[p].schedulable || nodes[p].schedulable === 'active') && (nodes[p].online !== false || isSimulatedNode(nodes[p])) && pgFree > maxFleetFreeMb) {
+          maxFleetFreeMb = pgFree;
+        }
+      }
+    }
+
+    var queueOpt = el('option', '', 'Next available GPU (' + pol.default_policy + ')');
+    queueOpt.value = '::0';
+    queueOpt.setAttribute('data-max-mb', String(maxFleetAllocMb || 81920));
+    queueOpt.setAttribute('data-free-mb', String(maxFleetFreeMb || maxFleetAllocMb || 81920));
+    if (!preselectKey) queueOpt.selected = true;
+    sel.appendChild(queueOpt);
+
+    var matchedPreselect = false;
+    for (var n = 0; n < nodes.length; n++) {
+      var nd = nodes[n];
+      var mode = getNodeExecMode(nd);
+      var modeTag = mode === 'simulated' ? ' · Simulated' : (mode === 'k8s' ? ' · K8s YAML' : (mode === 'telemetry_only' ? ' · Telemetry' : ''));
+      var gpus = nd.gpus || [];
+      for (var g = 0; g < gpus.length; g++) {
+        var gpu = gpus[g];
+        var key = nd.node_id + '::' + gpu.index;
+        var schedNote = (nd.schedulable && nd.schedulable !== 'active') ? ' [' + nd.schedulable + ']' : '';
+        var label = shortHost(nd.hostname) + ' / GPU ' + gpu.index + ' · ' + shortGpuModel(gpu.name) + ' · ' + fmtGibShort(gpu.free_mb) + ' free' + modeTag + schedNote;
+        var opt = el('option', '', label);
+        opt.value = key;
+        opt.setAttribute('data-max-mb', String(gpu.allocatable_mb || gpu.total_mb || 81920));
+        opt.setAttribute('data-free-mb', String(gpu.free_mb || 24576));
+        if (preselectKey && preselectKey === key) {
+          opt.selected = true;
+          matchedPreselect = true;
+        }
+        sel.appendChild(opt);
+      }
+    }
+    sel.value = matchedPreselect ? preselectKey : '::0';
+
+    if (byId('launcher-mem-slider')) {
+      byId('launcher-mem-slider').value = String(pol.default_mem_mb || 12288);
+    }
+    if (byId('launcher-sm-slider')) {
+      byId('launcher-sm-slider').value = String(pol.default_sm_pct || 50);
+    }
+    if (byId('launcher-policy-select') && pol.default_policy) {
+      byId('launcher-policy-select').value = pol.default_policy;
+    }
+
+    syncLauncherSliderBounds();
+    updateLauncherCode();
+  }
+
+  function syncLauncherSliderBounds() {
+    var sel = byId('launcher-target-select');
+    var memSlider = byId('launcher-mem-slider');
+    if (!sel || !memSlider) return;
+    var ctx = resolveLauncherTargetContext(sel.value);
+    var policy = byId('launcher-policy-select').value;
+    var maxMb = (ctx.gpu && Number(ctx.gpu.allocatable_mb || ctx.gpu.total_mb)) || 81920;
+    var capMb = policy === 'vmm-balloon' ? Math.round(maxMb * 1.35) : Math.max(2048, maxMb);
+    memSlider.max = String(Math.max(2048, capMb));
+    if (Number(memSlider.value) > capMb) {
+      memSlider.value = String(Math.max(1024, Math.floor(capMb / 1024) * 1024));
+    }
+  }
+
+  function updateLauncherCode() {
+    var sel = byId('launcher-target-select');
+    var targetVal = (sel && sel.value) || '::0';
+    var parts = targetVal.split('::');
+    var gpuIdx = Number(parts[1] || 0);
+    var memSlider = byId('launcher-mem-slider');
+    var smSlider = byId('launcher-sm-slider');
+    syncRangeProgress(memSlider);
+    syncRangeProgress(smSlider);
+
+    var memMb = Number((memSlider && memSlider.value) || 12288);
+    var smPct = Number((smSlider && smSlider.value) || 50);
+    var name = (byId('launcher-name-input').value || 'vllm-worker').trim().replace(/[^A-Za-z0-9._-]/g, '-');
+    var policy = byId('launcher-policy-select').value || 'hard_cap';
+    var cmd = (byId('launcher-cmd-input').value || 'python3 serve.py').trim();
+
+    var memFlag = (memMb % 1024 === 0) ? (memMb / 1024) + 'g' : memMb + 'm';
+    byId('launcher-mem-label').textContent = fmtGibShort(memMb);
+    byId('launcher-sm-label').textContent = smPct + '%';
+
+    var cliCode = 'open-vgpu run -g ' + gpuIdx + ' -m ' + memFlag + ' --sm ' + smPct + '% -- ' + cmd;
+    renderCodeSnippet(byId('launcher-cli-code'), byId('launcher-cli-lint'), cliCode, 'sh');
+
+    var k8sLines = [
+      'apiVersion: v1',
+      'kind: Pod',
+      'metadata:',
+      '  name: ' + name.toLowerCase()
+    ];
+    if (policy === 'binpack' || policy === 'spread') {
+      k8sLines.push('  annotations:');
+      k8sLines.push('    open-vgpu.ai/scheduler-policy: "' + policy + '"');
+    }
+    k8sLines.push(
+      'spec:',
+      '  containers:',
+      '    - name: workload',
+      '      image: nvcr.io/nvidia/pytorch:25.01-py3',
+      '      command: ["sh", "-lc", ' + JSON.stringify(cmd) + ']',
+      '      resources:',
+      '        limits:',
+      '          open-vgpu.ai/gpu: "1"',
+      '          open-vgpu.ai/gpumem: "' + memMb + '"',
+      '          open-vgpu.ai/gpucores: "' + smPct + '"'
+    );
+    renderCodeSnippet(byId('launcher-k8s-code'), byId('launcher-k8s-lint'), k8sLines.join('\\n'), 'yaml');
+
+    // Live 60fps Target-GPU VRAM & SM Bar Preview
+    var ctx = resolveLauncherTargetContext(targetVal);
+    var fleetPol = ctx.policy;
+    var gpu = ctx.gpu;
+    var nd = ctx.node;
+    var totalMb = gpu ? Math.max(1024, Number(gpu.allocatable_mb || gpu.total_mb || 81920)) : 81920;
+    var slices = (gpu && gpu.slices) || [];
+    var existingMb = 0;
+    var existingSm = 0;
+    for (var i = 0; i < slices.length; i++) {
+      existingMb += Number(slices[i].reserved_mb || slices[i].mem_limit_mb || 0);
+      existingSm += Number(slices[i].compute_pct || 0);
+    }
+    if (gpu && Number(gpu.reserved_mb || 0) > existingMb) existingMb = Number(gpu.reserved_mb || 0);
+    if (gpu && Number(gpu.compute_reserved_pct || 0) > existingSm) existingSm = Number(gpu.compute_reserved_pct || 0);
+
+    var headMb = policy === 'vmm-balloon' ? 0 : Number(fleetPol.headroom_mb || 0);
+    var maxAllowedMb = policy === 'vmm-balloon' ? Math.round(totalMb * 1.35) : Math.max(0, totalMb - headMb);
+    var vramOver = gpu ? (existingMb + memMb > maxAllowedMb) : false;
+    var smEnforced = fleetPol.enforce_sm_cap && policy !== 'green-context' && policy !== 'vmm-balloon';
+    var smOver = gpu ? (smEnforced && (existingSm + smPct > 100)) : false;
+    var countOver = gpu ? (slices.length >= Number(fleetPol.max_slices_per_gpu || 8)) : false;
+
+    var vBar = byId('launcher-vram-bar');
+    if (vBar) {
+      clearChildren(vBar);
+      var vDenom = Math.max(totalMb, existingMb + memMb + headMb);
+      for (var s = 0; s < slices.length; s++) {
+        var sMb = Number(slices[s].reserved_mb || slices[s].mem_limit_mb || 0);
+        var seg = el('div', 'live-gpu-seg');
+        seg.style.width = ((sMb / vDenom) * 100).toFixed(2) + '%';
+        seg.style.background = SEG_COLORS[s % SEG_COLORS.length];
+        seg.title = (slices[s].name || slices[s].slice_id) + ' · ' + fmtGibShort(sMb);
+        vBar.appendChild(seg);
+      }
+      var propSeg = el('div', vramOver ? 'live-gpu-seg live-gpu-seg-over' : 'live-gpu-seg live-gpu-seg-proposed');
+      propSeg.style.width = ((memMb / vDenom) * 100).toFixed(2) + '%';
+      propSeg.title = 'Proposed slice · ' + fmtGibShort(memMb);
+      vBar.appendChild(propSeg);
+      if (headMb > 0) {
+        var hSeg = el('div', 'live-gpu-seg live-gpu-seg-headroom');
+        hSeg.style.width = ((headMb / vDenom) * 100).toFixed(2) + '%';
+        hSeg.title = 'CUDA headroom · ' + fmtGibShort(headMb);
+        vBar.appendChild(hSeg);
+      }
+    }
+
+    var remFreeMb = Math.max(0, maxAllowedMb - existingMb - memMb);
+    if (byId('launcher-vram-summary')) {
+      byId('launcher-vram-summary').textContent = existingMb > 0
+        ? (fmtGibShort(existingMb) + ' + ' + fmtGibShort(memMb) + ' / ' + fmtGibShort(totalMb) + ' (' + fmtGibShort(remFreeMb) + ' left)')
+        : (fmtGibShort(memMb) + ' / ' + fmtGibShort(totalMb) + ' (' + fmtGibShort(remFreeMb) + ' left)');
+    }
+
+    var smBar = byId('launcher-sm-bar');
+    if (smBar) {
+      clearChildren(smBar);
+      var smDenom = Math.max(100, existingSm + smPct);
+      if (existingSm > 0) {
+        var exSmSeg = el('div', 'live-gpu-seg');
+        exSmSeg.style.width = ((existingSm / smDenom) * 100).toFixed(2) + '%';
+        exSmSeg.style.background = '#211c29';
+        smBar.appendChild(exSmSeg);
+      }
+      var propSmSeg = el('div', smOver ? 'live-gpu-seg live-gpu-seg-over' : 'live-gpu-seg live-gpu-seg-proposed');
+      propSmSeg.style.width = ((smPct / smDenom) * 100).toFixed(2) + '%';
+      smBar.appendChild(propSmSeg);
+    }
+    if (byId('launcher-sm-summary')) {
+      byId('launcher-sm-summary').textContent = (existingSm > 0 ? (existingSm + '% + ' + smPct + '%') : (smPct + '%')) + ' / 100% SM';
+    }
+
+    var hintEl = byId('launcher-exec-hint');
+    var yamlDetails = byId('launcher-yaml-disclosure');
+    var blockReason = '';
+    var warnKind = 'info';
+
+    if (nd && !ctx.isAuto && !(fleetData && fleetData.is_demo)) {
+      var execMode = getNodeExecMode(nd);
+      if (execMode === 'k8s') {
+        blockReason = 'Kubernetes node · Apply the Pod YAML below instead of remote shell launch';
+        warnKind = 'warn';
+        if (yamlDetails) yamlDetails.open = true;
+      } else if (execMode === 'telemetry_only') {
+        blockReason = 'Host linked telemetry-only · Copy CLI below or re-link host with --allow-remote-exec';
+        warnKind = 'warn';
+        if (yamlDetails) yamlDetails.open = true;
+      } else if (nd.online === false && !isSimulatedNode(nd)) {
+        blockReason = 'Host is offline (last heartbeat > 180s ago)';
+        warnKind = 'error';
+      }
+    }
+    if (!blockReason && countOver) {
+      blockReason = 'GPU reached policy cap (' + fleetPol.max_slices_per_gpu + ' slices / GPU)';
+      warnKind = 'error';
+    } else if (!blockReason && vramOver) {
+      blockReason = 'Exceeds available VRAM (' + fmtGibShort(Math.max(0, maxAllowedMb - existingMb)) + ' free)';
+      warnKind = 'error';
+    } else if (!blockReason && smOver) {
+      blockReason = 'Exceeds 100% SM cap (' + Math.max(0, 100 - existingSm) + '% SM free)';
+      warnKind = 'error';
+    }
+
+    if (hintEl) {
+      if (blockReason) {
+        hintEl.textContent = blockReason;
+        hintEl.setAttribute('data-kind', warnKind);
+        hintEl.hidden = false;
+      } else if (nd && isSimulatedNode(nd)) {
+        hintEl.textContent = 'Simulated test host · Slice updates control-plane state without running a physical process';
+        hintEl.setAttribute('data-kind', 'warn');
+        hintEl.hidden = false;
+      } else {
+        hintEl.hidden = true;
+      }
+    }
+
+    var submitBtn = byId('submit-slice-btn');
+    if (submitBtn) {
+      submitBtn.disabled = !isOperatorCapable() || Boolean(blockReason);
+      submitBtn.textContent = (nd && isSimulatedNode(nd)) ? 'Simulate Slice' : 'Schedule';
+    }
+  }
+
+  function openSliceLauncher(nodeId, gpuIdx) {
+    var key = nodeId !== undefined && gpuIdx !== undefined ? (nodeId + '::' + gpuIdx) : '';
+    populateLauncherTargets(key);
+    openModal(byId('launcher-modal'));
+  }
+
+  function buildSiliconBar(gpu) {
+    var wrap = el('div', 'vram-inline');
+    var totalMb = Math.max(1, Number(gpu.allocatable_mb || gpu.total_mb || 1));
+    var reservedMb = Number(gpu.reserved_mb || 0);
+    var slices = gpu.slices || [];
+
+    var bar = el('div', 'vram-track silicon-bar');
+    for (var i = 0; i < slices.length; i++) {
+      var sl = slices[i];
+      var sMb = Number(sl.reserved_mb || sl.mem_limit_mb || 0);
+      var wPct = Math.max(2, Math.min(100, (sMb / totalMb) * 100));
+      var seg = el('div', 'vram-seg silicon-seg');
+      seg.style.width = wPct.toFixed(2) + '%';
+      seg.style.background = SEG_COLORS[i % SEG_COLORS.length];
+      seg.setAttribute('title', (sl.name || sl.slice_id) + ' · ' + fmtGibShort(sMb));
+      bar.appendChild(seg);
+    }
+    wrap.appendChild(bar);
+    wrap.appendChild(el('span', 'vram-ratio', fmtGibShort(reservedMb) + ' / ' + fmtGibShort(totalMb)));
+    return wrap;
+  }
+
+  function makeStatusChip(online, schedulable, healthy, isSim) {
+    if (healthy === false) return el('span', 'chip chip-crit', 'Fault');
+    if (schedulable === 'cordoned') return el('span', 'chip chip-warn', 'Cordoned');
+    if (schedulable === 'draining') return el('span', 'chip chip-warn', 'Draining');
+    if (isSim) return el('span', 'chip chip-warn', 'Simulated');
+    if (!online) return el('span', 'chip chip-crit', 'Offline');
+    return el('span', 'chip chip-ok', 'Online');
   }
 
   function renderFleet() {
-    if (!fleetData || !fleetData.summary) return;
-    var sum = fleetData.summary;
+    if (!fleetData) return;
+    var sum = fleetData.summary || {};
+    var nodes = fleetData.nodes || [];
+    var events = fleetData.events || [];
     var isDemo = Boolean(fleetData.is_demo);
 
-    // Header & Badges
+    renderWorkspaceSelect();
+
+    byId('fleet-title').textContent = fleetData.name || 'GPU Fleet';
     var badge = byId('cluster-mode-badge');
     if (isDemo) {
-      badge.className = 'mode-badge';
-      badge.textContent = 'DEMO CLUSTER · ' + sum.nodes_total + ' Nodes · ' + sum.physical_gpus + ' GPUs · ' + sum.active_slices + ' Fractional Slices';
-      byId('toggle-poll-btn').hidden = true;
-      byId('disconnect-key-btn').hidden = true;
+      badge.className = 'chip';
+      badge.textContent = 'Preview';
+      if (byId('sample-bar-badge')) byId('sample-bar-badge').textContent = 'Sample Fleet';
     } else {
-      badge.className = 'mode-badge live';
-      badge.textContent = 'LIVE FLEET · ' + sum.nodes_online + '/' + sum.nodes_total + ' Nodes Online · ' + sum.physical_gpus + ' GPUs';
-      byId('toggle-poll-btn').hidden = false;
-      byId('disconnect-key-btn').hidden = false;
+      var opMode = isOperatorCapable();
+      badge.className = opMode ? 'chip chip-ok' : 'chip';
+      badge.textContent = opMode ? 'Live' : 'Read-only';
     }
 
-    byId('fleet-title').textContent = fleetData.name || 'My GPU Fleet';
-
-    // 5-Metric Executive Strip
-    byId('m-gpus').textContent = String(sum.physical_gpus);
-    byId('m-gpus-sub').textContent = sum.healthy_gpus + ' healthy · ' + sum.nodes_online + '/' + sum.nodes_total + ' nodes online';
-
-    byId('m-slices').textContent = String(sum.active_slices);
-    byId('m-slices-sub').textContent = sum.contained_denials + ' contained OOM denials (0 crashes)';
-
-    byId('m-density').textContent = Number(sum.packing_ratio || 0).toFixed(2) + '×';
-    byId('m-density-sub').textContent = (sum.reserved_vram_mb / 1024).toFixed(0) + ' / ' + (sum.allocatable_vram_mb / 1024).toFixed(0) + ' GiB reserved';
-
-    var hr = Number(sum.estimated_hourly_savings_usd || 0);
-    var yr = Math.round(hr * 24 * 365);
-    byId('m-savings').textContent = '$' + hr.toFixed(2) + '/hr';
-    byId('m-savings-sub').textContent = '~$' + yr.toLocaleString('en-US') + '/yr vs whole-GPU scheduling';
-
-    byId('m-stranded').textContent = formatGibFromMb(sum.stranded_vram_mb);
-    byId('m-stranded-sub').textContent = sum.stranded_vram_mb + ' MiB free on already-sliced GPUs';
-
-    // Stranded-VRAM / High-Pressure Advisor Banner
-    var highPressureGpus = 0;
-    var nodes = Array.isArray(fleetData.nodes) ? fleetData.nodes : [];
-    for (var nIdx = 0; nIdx < nodes.length; nIdx++) {
-      var gList = Array.isArray(nodes[nIdx].gpus) ? nodes[nIdx].gpus : [];
-      for (var gIdx = 0; gIdx < gList.length; gIdx++) {
-        var g = gList[gIdx];
-        var alloc = Math.max(1, Number(g.allocatable_mb || g.total_mb || 1));
-        if (Number(g.reserved_mb || 0) / alloc > 0.8) highPressureGpus += 1;
+    byId('sample-onboarding-bar').hidden = !isDemo;
+    var simCount = nodes.filter(isSimulatedNode).length;
+    var realCount = nodes.length - simCount;
+    if (byId('simulated-fleet-bar')) {
+      byId('simulated-fleet-bar').hidden = isDemo || simCount === 0;
+      if (simCount > 0 && byId('simulated-fleet-text')) {
+        byId('simulated-fleet-text').textContent = realCount === 0
+          ? 'Simulated verification host active · No physical GPU daemon connected yet'
+          : (simCount + ' simulated host active alongside ' + realCount + ' real GPU ' + (realCount === 1 ? 'host' : 'hosts'));
       }
     }
-    var advisor = byId('fabric-advisor');
-    if (sum.stranded_vram_mb > 0 || highPressureGpus > 0) {
-      advisor.hidden = false;
-      byId('advisor-desc').textContent =
-        formatGibFromMb(sum.stranded_vram_mb) + ' stranded HBM detected across sliced GPUs and ' +
-        highPressureGpus + ' GPU(s) running above 80% VRAM pressure. Enable Nodus Fabric for CUDA 12.8 Dual Green Context lull recovery and 135.6% VMM 2 MiB HBM ballooning.';
-    } else {
-      advisor.hidden = true;
+    byId('empty-fleet-quickstart').hidden = isDemo || nodes.length > 0;
+    byId('disconnect-key-btn').hidden = isDemo;
+    if (byId('connect-modal-footer')) byId('connect-modal-footer').hidden = isDemo;
+    byId('copy-share-link-btn').hidden = isDemo;
+
+    // 4 KPI Cards + 13-Bar Canonical Nodus Vertical Tick Utilization Meters
+    var totalVramMb = Number(sum.total_vram_mb || 0);
+    var reservedVramMb = Number(sum.reserved_vram_mb || 0);
+    byId('m-vram').textContent = fmtGibShort(reservedVramMb) + ' / ' + fmtGibShort(totalVramMb);
+    var vramTicks = totalVramMb > 0 ? Math.round((reservedVramMb / totalVramMb) * 13) : 0;
+    renderKpiTicks('ticks-vram', vramTicks, '#654a7d');
+
+    var physGpus = Number(sum.physical_gpus || 0);
+    var healthyGpus = Number(sum.healthy_gpus !== undefined ? sum.healthy_gpus : physGpus);
+    byId('m-gpus').textContent = String(physGpus);
+    var gpuTicks = physGpus > 0 ? Math.round((healthyGpus / physGpus) * 13) : 0;
+    renderKpiTicks('ticks-gpus', gpuTicks, '#211c29');
+
+    var actSlices = Number(sum.active_slices || 0);
+    var densityVal = Number(sum.packing_ratio || 0);
+    byId('m-slices').textContent = String(actSlices);
+    byId('m-density').textContent = densityVal.toFixed(2) + '×';
+    var sliceTicks = actSlices > 0 ? Math.min(13, Math.max(2, Math.round((densityVal / 4.5) * 13))) : 0;
+    renderKpiTicks('ticks-slices', sliceTicks, '#654a7d');
+
+    var nodesTotal = Number(sum.nodes_total || 0);
+    var nodesOnline = Number(sum.nodes_online || 0);
+    var nodesCordoned = Number(sum.nodes_cordoned || 0);
+    byId('m-nodes').textContent = nodesOnline + ' / ' + nodesTotal;
+    var nodesHealthy = nodesOnline > 0 && nodesCordoned === 0 && nodesOnline >= nodesTotal;
+    var nodesTickColor = (nodesCordoned > 0 || (nodesTotal > 0 && nodesOnline < nodesTotal)) ? '#b45309' : '#1f6f43';
+    var nodesDot = byId('m-nodes-dot');
+    if (nodesDot) {
+      nodesDot.style.background = nodesOnline > 0 ? (nodesHealthy ? '#1f6f43' : '#b45309') : '#8f8699';
     }
+    var nodeTicks = nodesTotal > 0 ? Math.round((nodesOnline / nodesTotal) * 13) : 0;
+    renderKpiTicks('ticks-nodes', nodeTicks, nodesTickColor);
 
-    // Populate Table Node Filter preserving selection
-    var tblSelect = byId('table-node-filter');
-    var prevTblNode = tblSelect.value || 'all';
-    clearChildren(tblSelect);
-    tblSelect.appendChild(el('option', '', 'All Nodes'));
-    tblSelect.firstChild.value = 'all';
-    for (var tn = 0; tn < nodes.length; tn++) {
-      var opt = el('option', '', nodes[tn].hostname || nodes[tn].node_id);
-      opt.value = nodes[tn].node_id;
-      tblSelect.appendChild(opt);
-    }
-    tblSelect.value = prevTblNode;
-    if (!tblSelect.value) tblSelect.value = 'all';
+    byId('tab-count-gpus').textContent = String(physGpus);
+    byId('tab-count-slices').textContent = String(actSlices);
+    byId('tab-count-nodes').textContent = String(nodes.length);
+    byId('tab-count-events').textContent = String(events.length);
+    if (byId('nav-count-gpus')) byId('nav-count-gpus').textContent = String(physGpus);
+    if (byId('nav-count-slices')) byId('nav-count-slices').textContent = String(actSlices);
+    if (byId('nav-count-nodes')) byId('nav-count-nodes').textContent = String(nodes.length);
+    if (byId('nav-count-events')) byId('nav-count-events').textContent = String(events.length);
 
-    var query = (byId('fleet-search').value || '').trim().toLowerCase();
-    var modeFilter = byId('node-filter').value || 'all';
-    var selectedNodeId = tblSelect.value || 'all';
-
-    // Render Nodes & GPU Silicon Cards strictly with DOM textContent
-    var nodesContainer = byId('nodes-container');
-    clearChildren(nodesContainer);
-    var allSliceRows = [];
-
-    nodes.forEach(function (node) {
-      if (modeFilter === 'online' && !node.online) return;
-      var gpus = Array.isArray(node.gpus) ? node.gpus : [];
-
-      var matchingGpus = gpus.filter(function (gpu) {
-        var alloc = Math.max(1, Number(gpu.allocatable_mb || gpu.total_mb || 1));
-        var ratio = Number(gpu.reserved_mb || 0) / alloc;
-        var freeMb = Number(gpu.free_mb ?? Math.max(0, alloc - Number(gpu.reserved_mb || 0)));
-        if (modeFilter === 'pressure' && ratio <= 0.8) return false;
-        if (modeFilter === 'free' && freeMb < 4096) return false;
-
-        if (!query) return true;
-        var hay = (
-          String(node.hostname || '') + ' ' +
-          String(node.node_id || '') + ' ' +
-          String(gpu.name || '') + ' ' +
-          String(gpu.uuid || '')
-        ).toLowerCase();
-        if (hay.indexOf(query) !== -1) return true;
-        var sls = Array.isArray(gpu.slices) ? gpu.slices : [];
-        for (var i = 0; i < sls.length; i++) {
-          var sHay = (String(sls[i].name || '') + ' ' + String(sls[i].owner || '') + ' ' + String(sls[i].slice_id || '')).toLowerCase();
-          if (sHay.indexOf(query) !== -1) return true;
+    var poolCounts = {};
+    var poolOrder = [];
+    for (var n = 0; n < nodes.length; n++) {
+      var ng = nodes[n].gpus || [];
+      for (var g = 0; g < ng.length; g++) {
+        var model = shortGpuModel(ng[g].name);
+        if (!poolCounts[model]) {
+          poolCounts[model] = 0;
+          poolOrder.push(model);
         }
-        return false;
+        poolCounts[model] += 1;
+      }
+    }
+    var poolStrip = byId('gpu-pool-strip');
+    clearChildren(poolStrip);
+    poolOrder.forEach(function (modelName) {
+      var pill = el('button', 'pool-pill');
+      pill.type = 'button';
+      pill.setAttribute('data-active', activePoolModel === modelName ? 'true' : 'false');
+      pill.appendChild(el('strong', '', modelName));
+      pill.appendChild(el('span', 'pool-count', String(poolCounts[modelName])));
+      pill.addEventListener('click', function () {
+        activePoolModel = activePoolModel === modelName ? 'all' : modelName;
+        renderFleet();
       });
+      poolStrip.appendChild(pill);
+    });
+    if (byId('reset-pool-filter-btn')) {
+      byId('reset-pool-filter-btn').hidden = activePoolModel === 'all';
+    }
 
-      // Collect slices for table
+    var hostSel = byId('table-node-filter');
+    var prevHost = hostSel ? hostSel.value : 'all';
+    if (hostSel) {
+      clearChildren(hostSel);
+      var optAll = el('option', '', 'All Hosts');
+      optAll.value = 'all';
+      hostSel.appendChild(optAll);
+      for (var h = 0; h < nodes.length; h++) {
+        var ho = el('option', '', shortHost(nodes[h].hostname));
+        ho.value = nodes[h].node_id;
+        if (nodes[h].node_id === prevHost) ho.selected = true;
+        hostSel.appendChild(ho);
+      }
+    }
+
+    var searchQ = ((byId('fleet-search') && byId('fleet-search').value) || '').toLowerCase().trim();
+    var availFilter = (byId('node-filter') && byId('node-filter').value) || 'all';
+    var hostFilter = (hostSel && hostSel.value) || 'all';
+
+    // 1. Expandable GPUs & Nested Per-Slice Rows (6 single-line columns)
+    var gpusTbody = byId('gpus-tbody');
+    clearChildren(gpusTbody);
+    var renderedGpuRows = 0;
+    var flatSlices = [];
+
+    nodes.forEach(function (nd) {
+      var gpus = nd.gpus || [];
       gpus.forEach(function (gpu) {
-        var sls = Array.isArray(gpu.slices) ? gpu.slices : [];
-        sls.forEach(function (sl) {
-          if (selectedNodeId !== 'all' && node.node_id !== selectedNodeId) return;
-          if (query) {
-            var matchStr = (
-              String(sl.name || '') + ' ' +
-              String(sl.slice_id || '') + ' ' +
-              String(sl.owner || '') + ' ' +
-              String(node.hostname || '') + ' ' +
-              String(gpu.name || '')
-            ).toLowerCase();
-            if (matchStr.indexOf(query) === -1) return;
-          }
-          allSliceRows.push({ node: node, gpu: gpu, slice: sl });
-        });
-      });
+        var slices = gpu.slices || [];
+        var modelShort = shortGpuModel(gpu.name);
+        for (var s = 0; s < slices.length; s++) {
+          flatSlices.push({ node: nd, gpu: gpu, slice: slices[s], color: SEG_COLORS[s % SEG_COLORS.length] });
+        }
 
-      if (matchingGpus.length === 0) return;
-
-      var nodeBlock = el('section', 'node-block');
-      var nodeHead = el('div', 'node-head');
-      var titleRow = el('div', 'node-title-row');
-
-      var dot = el('span', 'status-dot' + (node.online ? '' : ' offline'));
-      titleRow.appendChild(dot);
-      titleRow.appendChild(el('span', 'node-hostname', node.hostname || node.node_id));
-      titleRow.appendChild(el('span', 'chip', (node.online ? 'ONLINE · ' : 'STALE · ') + Number(node.age_seconds || 0) + 's ago'));
-      titleRow.appendChild(el('span', 'chip', node.surface || 'daemon'));
-      var isFabric = String(node.tier || '').indexOf('fabric') === 0;
-      titleRow.appendChild(el('span', 'chip' + (isFabric ? ' fabric' : ''), isFabric ? 'Nodus Fabric' : 'Apache-2.0 Core'));
-      titleRow.appendChild(el('span', 'chip', 'v' + (node.version || '0.4.0')));
-
-      var rightChips = el('div', 'node-title-row');
-      rightChips.appendChild(el('span', 'chip denials', Number(node.denials || 0) + ' OOM denials contained'));
-
-      nodeHead.appendChild(titleRow);
-      nodeHead.appendChild(rightChips);
-      nodeBlock.appendChild(nodeHead);
-
-      var gpuGrid = el('div', 'gpu-grid');
-      matchingGpus.forEach(function (gpu) {
-        var card = el('div', 'gpu-card');
-        var gpuKey = String(node.node_id) + ':' + String(gpu.index);
-        var slices = Array.isArray(gpu.slices) ? gpu.slices : [];
+        if (hostFilter !== 'all' && nd.node_id !== hostFilter) return;
+        if (activePoolModel !== 'all' && modelShort !== activePoolModel) return;
+        if (availFilter === 'online' && !nd.online) return;
+        if (availFilter === 'free' && Number(gpu.free_mb || 0) < 4096) return;
         var allocMb = Math.max(1, Number(gpu.allocatable_mb || gpu.total_mb || 1));
-        var resMb = Number(gpu.reserved_mb || 0);
-        var freeMb = Number(gpu.free_mb ?? Math.max(0, allocMb - resMb));
+        var loadRatio = Number(gpu.reserved_mb || 0) / allocMb;
+        if (availFilter === 'pressure' && loadRatio < 0.8) return;
 
-        // Top row
-        var top = el('div', 'gpu-top');
-        var leftInfo = el('div', '');
-        leftInfo.appendChild(el('div', 'gpu-name', 'GPU ' + gpu.index + ' · ' + (gpu.name || 'NVIDIA GPU')));
-        var shortUuid = String(gpu.uuid || 'GPU-' + gpu.index).slice(0, 24);
-        leftInfo.appendChild(el('div', 'gpu-meta', shortUuid + ' · NUMA ' + Number(gpu.numa_node ?? 0) + ' · ' + slices.length + ' slice(s)'));
+        var blob = (nd.hostname + ' ' + nd.node_id + ' ' + gpu.name + ' ' + gpu.uuid + ' gpu ' + gpu.index + ' ' +
+          slices.map(function (sl) { return (sl.name || '') + ' ' + (sl.owner || ''); }).join(' ')).toLowerCase();
+        if (searchQ && blob.indexOf(searchQ) === -1) return;
 
-        var healthy = gpu.healthy !== false;
-        var hBadge = el('span', 'health-badge' + (healthy ? '' : ' quarantined'), healthy ? 'HEALTHY' : 'QUARANTINED');
-        top.appendChild(leftInfo);
-        top.appendChild(hBadge);
-        card.appendChild(top);
+        renderedGpuRows += 1;
+        var rowKey = nd.node_id + '::' + gpu.index;
+        var isExpanded = Boolean(expandedGpus[rowKey]);
 
-        // HBM Segmented Silicon Bar
-        var hbmLbl = el('div', 'bar-label-row');
-        hbmLbl.appendChild(el('span', '', 'HBM Allocation (' + Math.round((resMb / allocMb) * 100) + '%)'));
-        hbmLbl.appendChild(el('span', '', formatGibFromMb(resMb) + ' / ' + formatGibFromMb(allocMb) + ' (' + formatGibFromMb(freeMb) + ' free)'));
-        card.appendChild(hbmLbl);
-
-        var segBar = el('div', 'seg-bar');
-        var inspectorBox = el('div', 'slice-inspector');
-        var pinnedId = pinnedSlices[gpuKey] || (slices[0] ? (slices[0].slice_id || slices[0].id || '0') : null);
-        var initialSlice = null;
-
-        slices.forEach(function (sl, sIdx) {
-          var sId = sl.slice_id || sl.id || String(sIdx);
-          if (sId === pinnedId) initialSlice = sl;
-          var slMem = Math.max(0, Number(sl.mem_limit_mb ?? sl.reserved_mb ?? sl.memory_mb ?? 0));
-          var pct = Math.max(2.5, Math.min(100, (slMem / allocMb) * 100));
-          var seg = el('div', 'seg-item' + (sId === pinnedId ? ' selected' : ''));
-          seg.style.width = pct.toFixed(2) + '%';
-          seg.style.background = PALETTE[sIdx % PALETTE.length];
-          seg.title = (sl.name || sId) + ' (' + slMem + ' MiB)';
-          if (pct >= 11) seg.textContent = (slMem / 1024).toFixed(0) + 'G';
-
-          seg.addEventListener('mouseenter', function () {
-            renderInspector(inspectorBox, sl, gpu);
-          });
-          seg.addEventListener('click', function () {
-            pinnedSlices[gpuKey] = sId;
-            var siblings = segBar.querySelectorAll('.seg-item');
-            for (var k = 0; k < siblings.length; k++) siblings[k].classList.remove('selected');
-            seg.classList.add('selected');
-            renderInspector(inspectorBox, sl, gpu);
-          });
-          segBar.appendChild(seg);
+        var tr = el('tr', 'gpu-parent-row');
+        tr.tabIndex = 0;
+        tr.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+        tr.addEventListener('click', function () {
+          expandedGpus[rowKey] = !expandedGpus[rowKey];
+          renderFleet();
+        });
+        tr.addEventListener('keydown', function (ev) {
+          if (ev.target !== tr) return;
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            expandedGpus[rowKey] = !expandedGpus[rowKey];
+            renderFleet();
+          }
         });
 
-        card.appendChild(segBar);
-        renderInspector(inspectorBox, initialSlice || slices[0] || null, gpu);
-        card.appendChild(inspectorBox);
+        var tdGpu = el('td');
+        tdGpu.setAttribute('data-label', 'GPU');
+        var primaryLine = el('div', 'gpu-row-primary');
+        var chev = el('span', 'row-chevron', isExpanded ? '▾' : '▸');
+        chev.setAttribute('aria-hidden', 'true');
+        primaryLine.appendChild(chev);
+        var hostGpuTitle = el('strong', 'mono-title', shortHost(nd.hostname) + ' / GPU ' + gpu.index);
+        hostGpuTitle.setAttribute('title', nd.hostname);
+        primaryLine.appendChild(hostGpuTitle);
+        if (slices.length > 0) {
+          primaryLine.appendChild(el('span', 'row-count-pill', String(slices.length)));
+        }
+        tdGpu.appendChild(primaryLine);
+        tr.appendChild(tdGpu);
 
-        // SM Compute Bar
-        var smLbl = el('div', 'bar-label-row');
-        smLbl.appendChild(el('span', '', 'SM Compute Activity'));
-        smLbl.appendChild(el('span', '', Number(gpu.compute_reserved_pct || 0) + '% reserved · ' + Number(gpu.utilization_pct || 0) + '% live util'));
-        card.appendChild(smLbl);
+        var tdModel = el('td');
+        tdModel.setAttribute('data-label', 'Model');
+        tdModel.appendChild(el('span', 'cell-muted', modelShort));
+        tr.appendChild(tdModel);
 
-        var smBar = el('div', 'sm-mini-bar');
-        var smFill = el('div', 'sm-mini-fill');
-        smFill.style.width = Math.min(100, Math.max(Number(gpu.utilization_pct || 0), Number(gpu.compute_reserved_pct || 0))) + '%';
-        smBar.appendChild(smFill);
-        card.appendChild(smBar);
+        var tdVram = el('td');
+        tdVram.setAttribute('data-label', 'VRAM');
+        tdVram.appendChild(buildSiliconBar(gpu));
+        tr.appendChild(tdVram);
 
-        // Footer with Temp/Power & + New Slice on GPU launcher
-        var foot = el('div', 'gpu-footer');
-        var pills = el('div', 'telemetry-pills');
-        pills.appendChild(el('span', '', Number(gpu.temperature_c || 0) + '°C'));
-        pills.appendChild(el('span', '', '·'));
-        pills.appendChild(el('span', '', Number(gpu.power_w || 0) + 'W'));
-        pills.appendChild(el('span', '', '·'));
-        pills.appendChild(el('span', '', 'Used ' + formatGibFromMb(gpu.used_mb || 0)));
+        var smAlloc = Math.round(Number(gpu.compute_reserved_pct || gpu.utilization_pct || 0));
+        var tdSm = el('td', 'num-cell mono', smAlloc + '%');
+        tdSm.setAttribute('data-label', 'SM');
+        tr.appendChild(tdSm);
 
-        var launchBtn = el('button', 'btn-new-slice', '+ New Slice on GPU');
-        launchBtn.type = 'button';
-        launchBtn.addEventListener('click', function () {
-          openLauncher(node, gpu);
+        var tdStatus = el('td');
+        tdStatus.setAttribute('data-label', 'Status');
+        tdStatus.appendChild(makeStatusChip(nd.online !== false, nd.schedulable || 'active', gpu.healthy, isSimulatedNode(nd)));
+        tr.appendChild(tdStatus);
+
+        var tdAct = el('td', 'action-col');
+        var actWrap = el('div', 'row-actions');
+        var addBtn = el('button', 'btn btn-xs', '+ Slice');
+        addBtn.type = 'button';
+        addBtn.disabled = !isOperatorCapable() || Boolean(nd.schedulable && nd.schedulable !== 'active');
+        addBtn.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          openSliceLauncher(nd.node_id, gpu.index);
         });
+        actWrap.appendChild(addBtn);
+        tdAct.appendChild(actWrap);
+        tr.appendChild(tdAct);
 
-        foot.appendChild(pills);
-        foot.appendChild(launchBtn);
-        card.appendChild(foot);
+        gpusTbody.appendChild(tr);
 
-        gpuGrid.appendChild(card);
+        if (isExpanded) {
+          if (slices.length === 0) {
+            var emptyChildTr = el('tr', 'slice-child-row');
+            var emptyChildTd = el('td');
+            emptyChildTd.colSpan = 6;
+            var emptyInner = el('div', 'slice-child-indent');
+            emptyInner.appendChild(el('span', 'cell-muted', 'Idle · ' + fmtGibShort(gpu.free_mb) + ' free'));
+            var inlineSchedBtn = el('button', 'btn btn-xs', '+ Slice');
+            inlineSchedBtn.type = 'button';
+            inlineSchedBtn.disabled = !isOperatorCapable() || Boolean(nd.schedulable && nd.schedulable !== 'active');
+            inlineSchedBtn.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              openSliceLauncher(nd.node_id, gpu.index);
+            });
+            emptyInner.appendChild(inlineSchedBtn);
+            emptyChildTd.appendChild(emptyInner);
+            emptyChildTr.appendChild(emptyChildTd);
+            gpusTbody.appendChild(emptyChildTr);
+          } else {
+            slices.forEach(function (sl, idx) {
+              var sTr = el('tr', 'slice-child-row');
+              var sMb = Number(sl.reserved_mb || sl.mem_limit_mb || 0);
+
+              var sTdName = el('td');
+              sTdName.setAttribute('data-label', 'Slice');
+              var indent = el('div', 'slice-child-indent');
+              var sw = el('span', 'slice-color-dot');
+              sw.style.background = SEG_COLORS[idx % SEG_COLORS.length];
+              indent.appendChild(sw);
+              indent.appendChild(el('strong', 'mono', sl.name || sl.slice_id));
+              sTdName.appendChild(indent);
+              sTr.appendChild(sTdName);
+
+              var sTdOwner = el('td');
+              sTdOwner.setAttribute('data-label', 'Namespace');
+              sTdOwner.appendChild(el('span', 'slice-owner-muted', sl.owner || '—'));
+              sTr.appendChild(sTdOwner);
+
+              var sTdVram = el('td', 'mono', fmtGibShort(sMb));
+              sTdVram.setAttribute('data-label', 'VRAM');
+              sTr.appendChild(sTdVram);
+
+              var sTdSm = el('td', 'num-cell mono', (sl.compute_pct || 0) + '%');
+              sTdSm.setAttribute('data-label', 'SM');
+              sTr.appendChild(sTdSm);
+
+              var sStateLabel = sl.state === 'scheduled' ? 'Scheduled' : (sl.state === 'stopping' ? 'Stopping' : 'Running');
+              var sTdState = el('td', 'cell-muted', sStateLabel);
+              sTdState.setAttribute('data-label', 'Status');
+              sTr.appendChild(sTdState);
+
+              var sTdAct = el('td', 'action-col');
+              var sActRow = el('div', 'row-actions');
+              var copySliceBtn = el('button', 'btn btn-xs', 'Copy');
+              copySliceBtn.type = 'button';
+              copySliceBtn.addEventListener('click', function (ev) {
+                ev.stopPropagation();
+                var memFlag = (sMb % 1024 === 0 && sMb > 0) ? (sMb / 1024) + 'g' : sMb + 'm';
+                var cliStr = 'open-vgpu run -g ' + gpu.index + ' -m ' + memFlag + ' --sm ' + (sl.compute_pct || 50) + '% -- ' + (sl.command || 'python3 serve.py');
+                copyWithFeedback(cliStr, copySliceBtn, 'Copy');
+              });
+              sActRow.appendChild(copySliceBtn);
+
+              if (isOperatorCapable()) {
+                var canForceClear = sl.state === 'stopping' && (nd.online === false || isSimulatedNode(nd));
+                var relBtn = el('button', 'btn btn-xs text-danger', canForceClear ? 'Force Clear' : 'Release');
+                relBtn.type = 'button';
+                relBtn.disabled = sl.state === 'stopping' && !canForceClear;
+                relBtn.addEventListener('click', function (ev) {
+                  ev.stopPropagation();
+                  releaseWorkload(sl.slice_id || sl.workload_id || sl.id || sl.name, nd.node_id, gpu.index, canForceClear);
+                });
+                sActRow.appendChild(relBtn);
+              }
+              sTdAct.appendChild(sActRow);
+              sTr.appendChild(sTdAct);
+
+              gpusTbody.appendChild(sTr);
+            });
+          }
+        }
       });
-
-      nodeBlock.appendChild(gpuGrid);
-      nodesContainer.appendChild(nodeBlock);
     });
 
-    if (!nodesContainer.firstChild) {
-      var emptyCard = el('div', 'node-block', 'No GPU nodes matched your current filter.');
-      emptyCard.style.color = 'var(--muted)';
-      emptyCard.style.textAlign = 'center';
-      nodesContainer.appendChild(emptyCard);
+    if (renderedGpuRows === 0) {
+      var emptyTr = el('tr');
+      var emptyTd = el('td', 'empty-cell', nodes.length === 0 ? 'No GPUs enrolled' : 'No matching GPUs');
+      emptyTd.colSpan = 6;
+      emptyTr.appendChild(emptyTd);
+      gpusTbody.appendChild(emptyTr);
     }
 
-    // Render Active Slices Table strictly via DOM textContent
-    var tbody = byId('slices-tbody');
-    clearChildren(tbody);
-    if (allSliceRows.length === 0) {
-      var trEmpty = el('tr', '');
-      var tdEmpty = el('td', '', 'No active fractional slices match the current filter.');
-      tdEmpty.colSpan = 7;
-      tdEmpty.style.color = 'var(--muted)';
-      trEmpty.appendChild(tdEmpty);
-      tbody.appendChild(trEmpty);
+    // 2. Workloads & Slices Table
+    var slicesTbody = byId('slices-tbody');
+    clearChildren(slicesTbody);
+    var extraQueued = (fleetData.workloads || []).filter(function (w) { return !w.node_id; });
+    extraQueued.forEach(function (w) {
+      flatSlices.unshift({
+        node: { node_id: '', hostname: 'Pending' },
+        gpu: { index: w.gpu_index || 0, name: 'Any GPU' },
+        slice: {
+          slice_id: w.workload_id,
+          workload_id: w.workload_id,
+          name: w.name,
+          owner: w.owner,
+          reserved_mb: w.mem_limit_mb,
+          used_mb: 0,
+          compute_pct: w.compute_pct,
+          policy: w.policy,
+          command: w.command,
+          state: w.state || 'scheduled',
+          source: 'console'
+        },
+        color: SEG_COLORS[0]
+      });
+    });
+
+    var renderedSlices = 0;
+    flatSlices.forEach(function (item) {
+      var sl = item.slice;
+      var nd = item.node;
+      var gpu = item.gpu;
+      if (hostFilter !== 'all' && nd.node_id !== hostFilter) return;
+      var sBlob = ((sl.name || '') + ' ' + (sl.owner || '') + ' ' + (nd.hostname || '') + ' ' + (sl.policy || '')).toLowerCase();
+      if (searchQ && sBlob.indexOf(searchQ) === -1) return;
+
+      renderedSlices += 1;
+      var tr = el('tr');
+
+      var tdName = el('td');
+      tdName.setAttribute('data-label', 'Workload');
+      var wWrap = el('div', 'gpu-row-primary');
+      var wDot = el('span', 'slice-color-dot');
+      wDot.style.background = item.color || SEG_COLORS[0];
+      wWrap.appendChild(wDot);
+      wWrap.appendChild(el('strong', 'mono', sl.name || sl.slice_id));
+      tdName.appendChild(wWrap);
+      tr.appendChild(tdName);
+
+      var tdNs = el('td', 'cell-muted', sl.owner || '—');
+      tdNs.setAttribute('data-label', 'Namespace');
+      tr.appendChild(tdNs);
+
+      var tdTarget = el('td', 'mono', shortHost(nd.hostname) + ' / GPU ' + gpu.index);
+      tdTarget.setAttribute('data-label', 'GPU');
+      tr.appendChild(tdTarget);
+
+      var resMb = Number(sl.reserved_mb || sl.mem_limit_mb || 0);
+      var tdMem = el('td', 'mono', fmtGibShort(resMb));
+      tdMem.setAttribute('data-label', 'VRAM');
+      tr.appendChild(tdMem);
+
+      var tdWSm = el('td', 'num-cell mono', (sl.compute_pct || 0) + '%');
+      tdWSm.setAttribute('data-label', 'SM');
+      tr.appendChild(tdWSm);
+
+      var tdPol = el('td');
+      tdPol.setAttribute('data-label', 'Status');
+      var isWarnSlice = sl.state === 'scheduled' || sl.state === 'stopping';
+      var stText = sl.state === 'scheduled' ? 'Scheduled' : (sl.state === 'stopping' ? 'Stopping' : 'Running');
+      var stChip = el('span', isWarnSlice ? 'chip chip-warn' : 'chip chip-ok', stText);
+      tdPol.appendChild(stChip);
+      tr.appendChild(tdPol);
+
+      var tdSAct = el('td', 'action-col');
+      var copyCmdBtn = el('button', 'btn btn-xs', 'Copy');
+      copyCmdBtn.type = 'button';
+      copyCmdBtn.addEventListener('click', function () {
+        var memFlag = (resMb % 1024 === 0 && resMb > 0) ? (resMb / 1024) + 'g' : resMb + 'm';
+        var cliStr = 'open-vgpu run -g ' + gpu.index + ' -m ' + memFlag + ' --sm ' + (sl.compute_pct || 50) + '% -- ' + (sl.command || 'python3 train.py');
+        copyWithFeedback(cliStr, copyCmdBtn, 'Copy');
+      });
+      tdSAct.appendChild(copyCmdBtn);
+
+      if (isOperatorCapable()) {
+        var canForceStop = sl.state === 'stopping' && (nd.online === false || isSimulatedNode(nd));
+        var stopBtn = el('button', 'btn btn-xs text-danger', canForceStop ? 'Force Clear' : 'Release');
+        stopBtn.type = 'button';
+        stopBtn.disabled = sl.state === 'stopping' && !canForceStop;
+        stopBtn.style.marginLeft = '6px';
+        stopBtn.addEventListener('click', function () {
+          releaseWorkload(sl.slice_id || sl.workload_id || sl.id || sl.name, nd.node_id, gpu.index, canForceStop);
+        });
+        tdSAct.appendChild(stopBtn);
+      }
+      tr.appendChild(tdSAct);
+      slicesTbody.appendChild(tr);
+    });
+
+    if (renderedSlices === 0) {
+      var emptySTr = el('tr');
+      var emptySTd = el('td', 'empty-cell', 'No active workloads');
+      emptySTd.colSpan = 7;
+      emptySTr.appendChild(emptySTd);
+      slicesTbody.appendChild(emptySTr);
+    }
+
+    // 3. Host Nodes & Silicon Cards
+    var nodesContainer = byId('nodes-container');
+    clearChildren(nodesContainer);
+    if (nodes.length === 0) {
+      var emptyNodeCard = el('div', 'panel', 'No nodes enrolled');
+      emptyNodeCard.style.color = 'var(--nd-text-muted)';
+      nodesContainer.appendChild(emptyNodeCard);
     } else {
-      allSliceRows.forEach(function (item) {
-        var tr = el('tr', '');
-        var sl = item.slice;
-        var res = Number(sl.mem_limit_mb ?? sl.reserved_mb ?? sl.memory_mb ?? 0);
-        var used = Number(sl.mem_used_mb ?? sl.used_mb ?? res);
+      nodes.forEach(function (nd) {
+        if (hostFilter !== 'all' && nd.node_id !== hostFilter) return;
+        var card = el('article', 'node-card');
+        var head = el('div', 'node-card-head');
 
-        var tdName = el('td', '');
-        var strongName = el('strong', '', sl.name || sl.slice_id || sl.id || 'slice');
-        strongName.style.fontFamily = 'var(--mono)';
-        tdName.appendChild(strongName);
+        var meta = el('div', 'node-head-meta');
+        meta.appendChild(el('strong', 'mono-title', nd.hostname));
+        meta.appendChild(makeStatusChip(nd.online !== false, nd.schedulable || 'active', true, isSimulatedNode(nd)));
+        if (!isSimulatedNode(nd)) {
+          meta.appendChild(makeExecModeChip(nd));
+        }
+        var gpuCount = (nd.gpus || []).length;
+        meta.appendChild(el('span', 'cell-muted', gpuCount + (gpuCount === 1 ? ' GPU' : ' GPUs')));
+        head.appendChild(meta);
 
-        var tdOwner = el('td', '', sl.owner || sl.pod || 'local');
-        tdOwner.style.fontFamily = 'var(--mono)';
-        tdOwner.style.color = 'var(--ink-dim)';
+        var actions = el('div', 'node-head-actions');
+        var isCord = nd.schedulable === 'cordoned';
+        var cordBtn = el('button', 'btn btn-xs', isCord ? 'Uncordon' : 'Cordon');
+        cordBtn.type = 'button';
+        cordBtn.disabled = !isOperatorCapable();
+        cordBtn.addEventListener('click', function () {
+          updateNodeSchedulable(nd.node_id, isCord ? 'active' : 'cordoned');
+        });
+        actions.appendChild(cordBtn);
 
-        var tdNode = el('td', '', (item.node.hostname || item.node.node_id) + ' · GPU ' + item.gpu.index);
-        var tdMem = el('td', '', res + ' MiB / ' + used + ' MiB (' + (res / 1024).toFixed(1) + ' GiB)');
-        tdMem.style.fontFamily = 'var(--mono)';
+        var drainBtn = el('button', 'btn btn-xs', nd.schedulable === 'draining' ? 'Resume' : 'Drain');
+        drainBtn.type = 'button';
+        drainBtn.disabled = !isOperatorCapable();
+        drainBtn.addEventListener('click', function () {
+          updateNodeSchedulable(nd.node_id, nd.schedulable === 'draining' ? 'active' : 'draining');
+        });
+        actions.appendChild(drainBtn);
 
-        var tdComp = el('td', '', Number(sl.compute_pct ?? 0) + '%');
-        tdComp.style.fontFamily = 'var(--mono)';
+        var rmBtn = el('button', 'btn btn-xs text-danger', 'Remove');
+        rmBtn.type = 'button';
+        rmBtn.disabled = !isOperatorCapable();
+        rmBtn.addEventListener('click', function () {
+          removeFleetNode(nd.node_id);
+        });
+        actions.appendChild(rmBtn);
 
-        var tdPol = el('td', '');
-        tdPol.appendChild(el('span', 'chip', sl.policy || 'hard_cap'));
+        head.appendChild(actions);
+        card.appendChild(head);
 
-        var tdState = el('td', '');
-        var stSpan = el('span', '', sl.state || sl.status || 'running');
-        stSpan.style.color = 'var(--emerald)';
-        stSpan.style.fontFamily = 'var(--mono)';
-        stSpan.style.fontWeight = '600';
-        tdState.appendChild(stSpan);
+        var grid = el('div', 'gpu-cards-grid');
+        (nd.gpus || []).forEach(function (gpu) {
+          var tile = el('div', 'gpu-tile');
+          var tHead = el('div', 'gpu-tile-head');
+          var tTitle = el('div', 'gpu-row-primary');
+          tTitle.appendChild(el('strong', 'mono-title', 'GPU ' + gpu.index));
+          tTitle.appendChild(el('span', 'cell-muted', shortGpuModel(gpu.name)));
+          tHead.appendChild(tTitle);
 
-        tr.appendChild(tdName);
-        tr.appendChild(tdOwner);
-        tr.appendChild(tdNode);
-        tr.appendChild(tdMem);
-        tr.appendChild(tdComp);
-        tr.appendChild(tdPol);
-        tr.appendChild(tdState);
-        tbody.appendChild(tr);
+          var tBtn = el('button', 'btn btn-xs', '+ Slice');
+          tBtn.type = 'button';
+          tBtn.disabled = !isOperatorCapable() || Boolean(nd.schedulable && nd.schedulable !== 'active');
+          tBtn.addEventListener('click', function () {
+            openSliceLauncher(nd.node_id, gpu.index);
+          });
+          tHead.appendChild(tBtn);
+          tile.appendChild(tHead);
+
+          tile.appendChild(buildSiliconBar(gpu));
+
+          var leg = el('div', 'legend-pills');
+          var gSlices = gpu.slices || [];
+          if (gSlices.length === 0) {
+            leg.appendChild(el('span', 'legend-pill', fmtGibShort(gpu.free_mb) + ' free'));
+          } else {
+            gSlices.forEach(function (sl, idx) {
+              var lp = el('span', 'legend-pill');
+              var dot = el('span', 'slice-color-dot');
+              dot.style.background = SEG_COLORS[idx % SEG_COLORS.length];
+              lp.appendChild(dot);
+              lp.appendChild(el('span', '', (sl.name || sl.slice_id) + ' · ' + fmtGibShort(sl.reserved_mb || sl.mem_limit_mb)));
+              leg.appendChild(lp);
+            });
+          }
+          tile.appendChild(leg);
+          grid.appendChild(tile);
+        });
+        card.appendChild(grid);
+        nodesContainer.appendChild(card);
+      });
+    }
+
+    // 4. Enrollment, Keys & Auto-Slicing Policy Studio
+    renderEnrollmentPanel();
+    syncPolicyInputsFromFleet();
+
+    // 5. Audit & Events Timeline
+    var eventsTbody = byId('events-tbody');
+    clearChildren(eventsTbody);
+    if (events.length === 0) {
+      var evEmptyTr = el('tr');
+      var evEmptyTd = el('td', 'empty-cell', 'No events');
+      evEmptyTd.colSpan = 4;
+      evEmptyTr.appendChild(evEmptyTd);
+      eventsTbody.appendChild(evEmptyTr);
+    } else {
+      events.forEach(function (ev) {
+        var tr = el('tr');
+        var tdTime = el('td', 'cell-muted', fmtRelativeAge(ev.created_at));
+        tdTime.setAttribute('data-label', 'Time');
+        tr.appendChild(tdTime);
+
+        var tdKind = el('td');
+        tdKind.setAttribute('data-label', 'Event');
+        var kCls = ev.severity === 'warn' ? 'chip chip-warn' : ev.severity === 'error' ? 'chip chip-crit' : 'chip';
+        tdKind.appendChild(el('span', kCls, fmtEventKind(ev.kind)));
+        tr.appendChild(tdKind);
+
+        var tdSub = el('td');
+        tdSub.setAttribute('data-label', 'Target');
+        tdSub.appendChild(el('strong', 'mono', ev.subject || '—'));
+        tr.appendChild(tdSub);
+
+        var tdDet = el('td', 'detail-cell', ev.detail || '');
+        tdDet.setAttribute('data-label', 'Detail');
+        tr.appendChild(tdDet);
+        eventsTbody.appendChild(tr);
       });
     }
   }
 
   function fetchLiveFleet() {
     if (!fleetKey) return;
-    fetch('/api/v1/fleet/state', {
-      headers: { Authorization: 'Bearer ' + fleetKey }
-    }).then(function (r) {
-      return r.json().then(function (body) {
-        return { ok: r.ok, status: r.status, body: body };
-      });
-    }).then(function (res) {
-      if (!res.ok || !res.body || !res.body.ok) {
-        byId('error-banner-text').textContent =
-          res.status === 401
-            ? 'Fleet key rejected (401 Unauthorized). Check your ovgpu_vk_... view key or run "open-vgpu link" again.'
-            : res.status === 403
-              ? 'Write tokens (ovgpu_wt_...) are forbidden in browser sessions (403). Use your read-only ovgpu_vk_... view key.'
-              : 'Failed to load fleet state (HTTP ' + res.status + ').';
+    apiFetch('/api/v1/fleet/state', 'GET').then(function (res) {
+      return res.json().then(function (body) { return { ok: res.ok, status: res.status, body: body }; });
+    }).then(function (out) {
+      if (!out.ok || !out.body || !out.body.ok) {
+        byId('error-banner-text').textContent = (out.body && out.body.error) || ('Unable to load fleet (HTTP ' + out.status + ').');
         byId('error-banner').hidden = false;
-        if (!fleetData) {
-          fleetData = makeDemoState();
-          renderFleet();
-        }
         return;
       }
       byId('error-banner').hidden = true;
-      fleetData = res.body;
+      fleetData = out.body;
       lastFetchedMs = Date.now();
+      upsertWorkspace({
+        fleet_id: fleetData.fleet_id,
+        name: fleetData.name,
+        auth_key: fleetKey,
+        role: fleetData.role
+      });
+      var wsAfter = findActiveWorkspace(fleetKey, fleetData.fleet_id);
+      if (isOperatorCapable() && (!wsAfter || !wsAfter.enroll_token)) {
+        mintEnrollToken(false);
+      }
       updateFreshnessLabel();
       renderFleet();
     }).catch(function () {
-      byId('error-banner-text').textContent = 'Network error polling /api/v1/fleet/state. Retrying automatically…';
+      byId('error-banner-text').textContent = 'Transient network error while polling /api/v1/fleet/state.';
       byId('error-banner').hidden = false;
     });
   }
 
   function startOrResetMode(explicitKey) {
-    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-    var resolved = consumeFleetKey(explicitKey);
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    var resolved = consumeHashOrStoredKey(explicitKey);
     fleetKey = resolved.key;
+
     if (resolved.rejectedWriteToken) {
-      byId('error-banner-text').textContent =
-        'Write tokens (ovgpu_wt_...) are rejected in browser sessions. Paste your read-only ovgpu_vk_... view key instead.';
-      byId('error-banner').hidden = false;
       fleetData = makeDemoState();
+      byId('error-banner-text').textContent = 'Write tokens (ovgpu_wt_) are host-only credentials and cannot be used in browser URLs. Paste an ovgpu_op_ operator key or ovgpu_vk_ view key.';
+      byId('error-banner').hidden = false;
       updateFreshnessLabel();
       renderFleet();
       return;
     }
+
     if (fleetKey) {
+      byId('error-banner').hidden = true;
       lastFetchedMs = 0;
       updateFreshnessLabel();
       fetchLiveFleet();
@@ -1572,12 +4640,344 @@ table.slices-tbl {
       fleetData = makeDemoState();
       updateFreshnessLabel();
       renderFleet();
+      if (explicitKey === undefined && !resolved.explicitSample) {
+        autoProvisionIfNeeded();
+      }
     }
   }
 
-  // Event Listeners
-  window.addEventListener('hashchange', function () {
-    startOrResetMode();
+  function renderCmdkList() {
+    var listEl = byId('cmdk-list');
+    if (!listEl) return;
+    clearChildren(listEl);
+    var q = ((byId('cmdk-input') && byId('cmdk-input').value) || '').toLowerCase().trim();
+
+    var items = [
+      { label: 'New Slice', hint: 'Action', run: function () { openSliceLauncher(); } },
+      { label: 'Auto-Slicing Policy', hint: 'View', run: function () { setViewTab('policy'); } },
+      { label: 'Connect Fleet', hint: 'Action', run: function () { openModal(byId('connect-modal')); } },
+      { label: 'GPUs', hint: 'View', run: function () { setViewTab('gpus'); } },
+      { label: 'Workloads', hint: 'View', run: function () { setViewTab('workloads'); } },
+      { label: 'Nodes', hint: 'View', run: function () { setViewTab('topology'); } },
+      { label: 'Enroll', hint: 'View', run: function () { setViewTab('enroll'); } },
+      { label: 'Events', hint: 'View', run: function () { setViewTab('events'); } }
+    ];
+
+    var nodes = (fleetData && fleetData.nodes) || [];
+    nodes.forEach(function (nd) {
+      items.push({
+        label: nd.hostname,
+        hint: 'Node',
+        run: function () {
+          setViewTab('topology');
+          if (byId('table-node-filter')) byId('table-node-filter').value = nd.node_id;
+          renderFleet();
+        }
+      });
+      (nd.gpus || []).forEach(function (gpu) {
+        items.push({
+          label: shortHost(nd.hostname) + ' / GPU ' + gpu.index + ' · ' + shortGpuModel(gpu.name),
+          hint: fmtGibShort(gpu.free_mb) + ' free',
+          run: function () { openSliceLauncher(nd.node_id, gpu.index); }
+        });
+      });
+    });
+
+    var shown = 0;
+    items.forEach(function (it) {
+      if (q && (it.label.toLowerCase().indexOf(q) === -1 && it.hint.toLowerCase().indexOf(q) === -1)) return;
+      if (shown >= 14) return;
+      shown += 1;
+      var btn = el('button', 'cmdk-item');
+      btn.type = 'button';
+      btn.appendChild(el('span', '', it.label));
+      btn.appendChild(el('span', 'cmdk-item-hint', it.hint));
+      btn.addEventListener('click', function () {
+        closeModal(byId('cmdk-modal'));
+        it.run();
+      });
+      listEl.appendChild(btn);
+    });
+
+    if (shown === 0) {
+      var none = el('div', 'cmdk-item-hint', 'No matching commands, hosts, or GPUs.');
+      none.style.padding = '12px';
+      listEl.appendChild(none);
+    }
+  }
+
+  byId('reset-pool-filter-btn').addEventListener('click', function () {
+    activePoolModel = 'all';
+    renderFleet();
+  });
+
+  byId('collapse-rail-btn').addEventListener('click', function () {
+    var shell = byId('nd-app-shell');
+    if (shell && shell.classList) {
+      var collapsed = shell.classList.toggle('rail-collapsed');
+      this.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    }
+  });
+
+  byId('mobile-nav-open').addEventListener('click', function () {
+    var shell = byId('nd-app-shell');
+    if (shell && shell.classList) shell.classList.add('mobile-nav-open');
+  });
+
+  byId('mobile-nav-close').addEventListener('click', function () {
+    var shell = byId('nd-app-shell');
+    if (shell && shell.classList) shell.classList.remove('mobile-nav-open');
+  });
+
+  ['gpus', 'workloads', 'policy', 'topology', 'enroll', 'events'].forEach(function (t) {
+    if (byId('tab-' + t)) byId('tab-' + t).addEventListener('click', function () { setViewTab(t); });
+    if (byId('nav-' + t)) {
+      byId('nav-' + t).addEventListener('click', function () {
+        setViewTab(t);
+        var shell = byId('nd-app-shell');
+        if (shell && shell.classList) shell.classList.remove('mobile-nav-open');
+      });
+    }
+  });
+
+  byId('fleet-workspace-select').addEventListener('change', function () {
+    var val = this.value;
+    if (val === '__create__') {
+      renderWorkspaceSelect();
+      openModal(byId('connect-modal'));
+      return;
+    }
+    manualActionSeq += 1;
+    policyDirty = false;
+    if (val === '__sample__') {
+      setExplicitSampleMode(true);
+      writeStoredKey('');
+      fleetKey = '';
+      scrubLocationHash();
+      startOrResetMode('');
+      return;
+    }
+    setExplicitSampleMode(false);
+    startOrResetMode(val);
+  });
+
+  byId('quick-create-fleet-form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    createLiveFleet(byId('quick-fleet-name').value || 'prod-gpu-fleet');
+  });
+
+  byId('modal-create-fleet-form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    createLiveFleet(byId('modal-new-fleet-name').value || 'prod-hopper-west');
+  });
+
+  byId('seed-test-node-btn').addEventListener('click', seedVerificationNode);
+  byId('enroll-seed-test-btn').addEventListener('click', seedVerificationNode);
+  byId('empty-view-all-enroll-btn').addEventListener('click', function () { setViewTab('enroll'); });
+  if (byId('empty-sample-preview-btn')) {
+    byId('empty-sample-preview-btn').addEventListener('click', function () {
+      manualActionSeq += 1;
+      policyDirty = false;
+      setExplicitSampleMode(true);
+      writeStoredKey('');
+      fleetKey = '';
+      scrubLocationHash();
+      startOrResetMode('');
+    });
+  }
+  if (byId('remove-simulated-btn')) {
+    byId('remove-simulated-btn').addEventListener('click', removeAllSimulatedNodes);
+  }
+  if (byId('connect-real-gpu-btn')) {
+    byId('connect-real-gpu-btn').addEventListener('click', function () { setViewTab('enroll'); });
+  }
+  if (byId('open-policy-studio-btn')) {
+    byId('open-policy-studio-btn').addEventListener('click', function () { setViewTab('policy'); });
+  }
+
+  byId('copy-empty-install-btn').addEventListener('click', function () {
+    copyWithFeedback(getRawCode(byId('empty-install-snippet')), this, 'Copy');
+  });
+
+  ['linux', 'cli', 'docker', 'k8s'].forEach(function (kind) {
+    byId('enroll-tab-' + kind).addEventListener('click', function () {
+      activeEnrollTab = kind;
+      renderEnrollmentPanel();
+    });
+  });
+
+  byId('copy-enroll-snippet-btn').addEventListener('click', function () {
+    copyWithFeedback(getRawCode(byId('enroll-code-well')), this, 'Copy');
+  });
+
+  [
+    { id: 'preset-llm', policy: 'binpack', mem: 24576, sm: 40, head: 2048, maxSl: 4, enf: true },
+    { id: 'preset-embed', policy: 'binpack', mem: 12288, sm: 20, head: 0, maxSl: 8, enf: true },
+    { id: 'preset-ray', policy: 'spread', mem: 16384, sm: 25, head: 0, maxSl: 6, enf: true },
+    { id: 'preset-dev', policy: 'binpack', mem: 8192, sm: 15, head: 0, maxSl: 10, enf: true },
+    { id: 'preset-fabric', policy: 'green-context', mem: 32768, sm: 50, head: 0, maxSl: 6, enf: false }
+  ].forEach(function (pr) {
+    var b = byId(pr.id);
+    if (!b) return;
+    b.addEventListener('click', function () {
+      policyDirty = true;
+      if (byId('policy-default-select')) byId('policy-default-select').value = pr.policy;
+      if (byId('policy-mem-slider')) byId('policy-mem-slider').value = String(pr.mem);
+      if (byId('policy-sm-slider')) byId('policy-sm-slider').value = String(pr.sm);
+      if (byId('policy-headroom-slider')) byId('policy-headroom-slider').value = String(pr.head);
+      if (byId('policy-max-slices-slider')) byId('policy-max-slices-slider').value = String(pr.maxSl);
+      if (byId('policy-enforce-sm-checkbox')) byId('policy-enforce-sm-checkbox').checked = pr.enf;
+      updatePolicyPreviewLive();
+    });
+  });
+
+  ['policy-mem-slider', 'policy-sm-slider', 'policy-headroom-slider', 'policy-max-slices-slider'].forEach(function (sid) {
+    var s = byId(sid);
+    if (!s) return;
+    s.addEventListener('input', function () {
+      policyDirty = true;
+      updatePolicyPreviewLive();
+    });
+  });
+  if (byId('policy-default-select')) {
+    byId('policy-default-select').addEventListener('change', function () {
+      policyDirty = true;
+      updatePolicyPreviewLive();
+    });
+  }
+  if (byId('policy-enforce-sm-checkbox')) {
+    byId('policy-enforce-sm-checkbox').addEventListener('change', function () {
+      policyDirty = true;
+      updatePolicyPreviewLive();
+    });
+  }
+  ['k8s', 'skypilot', 'docker', 'cli'].forEach(function (pk) {
+    var pb = byId('policy-tab-' + pk);
+    if (!pb) return;
+    pb.addEventListener('click', function () {
+      activePolicyCodeTab = pk;
+      updatePolicyPreviewLive();
+    });
+  });
+  if (byId('copy-policy-code-btn')) {
+    byId('copy-policy-code-btn').addEventListener('click', function () {
+      copyWithFeedback(getRawCode(byId('policy-code-well')), this, 'Copy');
+    });
+  }
+  if (byId('policy-form')) {
+    byId('policy-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (!isOperatorCapable()) {
+        showToast('Read-only view key cannot modify auto-slicing policy.', 'warn');
+        return;
+      }
+      var nextPayload = {
+        default_policy: byId('policy-default-select').value || 'binpack',
+        default_mem_mb: Number(byId('policy-mem-slider').value || 12288),
+        default_sm_pct: Number(byId('policy-sm-slider').value || 50),
+        headroom_mb: Number(byId('policy-headroom-slider').value || 0),
+        max_slices_per_gpu: Number(byId('policy-max-slices-slider').value || 8),
+        enforce_sm_cap: Boolean(byId('policy-enforce-sm-checkbox').checked)
+      };
+
+      if (fleetData && fleetData.is_demo) {
+        policyDirty = false;
+        fleetData.default_policy = nextPayload.default_policy;
+        fleetData.policy = nextPayload;
+        fleetData.events.unshift({
+          event_id: fleetData.events.length + 1,
+          kind: 'fleet.settings_updated',
+          severity: 'info',
+          actor: 'sample',
+          subject: fleetData.name,
+          detail: 'Auto-slicing policy: ' + fmtGibShort(nextPayload.default_mem_mb) + ' · ' + nextPayload.default_sm_pct + '% SM (' + nextPayload.default_policy + ')',
+          created_at: Math.floor(Date.now() / 1000)
+        });
+        renderFleet();
+        showToast('Applied auto-slicing policy in sample preview.', 'ok');
+        return;
+      }
+
+      apiFetch('/api/v1/fleet/settings', 'PATCH', nextPayload)
+        .then(function (r) { return r.json(); })
+        .then(function (body) {
+          if (!body || !body.ok) {
+            showToast((body && body.error) || 'Failed to update auto-slicing policy', 'error');
+            return;
+          }
+          policyDirty = false;
+          showToast('Saved auto-slicing policy. Syncing to linked hosts and K8s webhooks.', 'ok');
+          fetchLiveFleet();
+        }).catch(function () {
+          showToast('Network error saving auto-slicing policy', 'error');
+        });
+    });
+  }
+
+  byId('copy-view-url-btn').addEventListener('click', function () {
+    copyWithFeedback(byId('share-view-url-input').value, this, 'Copy');
+  });
+
+  byId('copy-share-link-btn').addEventListener('click', function () {
+    copyWithFeedback(byId('share-view-url-input').value, this, 'Share');
+  });
+
+  byId('copy-operator-key-btn').addEventListener('click', function () {
+    copyWithFeedback(byId('operator-key-display').value, this, 'Copy');
+  });
+
+  if (byId('copy-enroll-token-btn')) {
+    byId('copy-enroll-token-btn').addEventListener('click', function () {
+      copyWithFeedback(byId('enroll-token-display').value, this, 'Copy');
+    });
+  }
+
+  if (byId('rotate-enroll-token-btn')) {
+    byId('rotate-enroll-token-btn').addEventListener('click', function () {
+      mintEnrollToken(true);
+    });
+  }
+
+  if (byId('enroll-allow-remote-exec')) {
+    byId('enroll-allow-remote-exec').addEventListener('change', function () {
+      renderEnrollmentPanel();
+    });
+  }
+
+  byId('fleet-settings-form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var nextName = (byId('settings-fleet-name').value || '').trim();
+    var nextPolicy = byId('settings-default-policy').value;
+    if (!nextName) return;
+
+    if (fleetData && fleetData.is_demo) {
+      fleetData.name = nextName;
+      fleetData.default_policy = nextPolicy;
+      if (fleetData.policy) fleetData.policy.default_policy = nextPolicy;
+      policyDirty = false;
+      renderFleet();
+      showToast('Updated sample fleet settings.', 'ok');
+      return;
+    }
+
+    apiFetch('/api/v1/fleet/settings', 'PATCH', { name: nextName, default_policy: nextPolicy })
+      .then(function (r) { return r.json(); })
+      .then(function (body) {
+        if (!body || !body.ok) {
+          showToast((body && body.error) || 'Failed to update settings', 'error');
+          return;
+        }
+        policyDirty = false;
+        upsertWorkspace({ fleet_id: body.fleet_id, name: body.name, auth_key: fleetKey });
+        showToast('Saved fleet settings.', 'ok');
+        fetchLiveFleet();
+      }).catch(function () {
+        showToast('Network error saving settings', 'error');
+      });
+  });
+
+  byId('dismiss-toast-btn').addEventListener('click', function () {
+    byId('toast-feedback').hidden = true;
   });
 
   byId('fleet-search').addEventListener('input', renderFleet);
@@ -1594,82 +4994,226 @@ table.slices-tbl {
     if (fleetKey) {
       fetchLiveFleet();
     } else {
-      fleetData = makeDemoState();
       renderFleet();
     }
   });
 
   byId('disconnect-key-btn').addEventListener('click', function () {
+    manualActionSeq += 1;
+    setExplicitSampleMode(true);
     writeStoredKey('');
     fleetKey = '';
+    closeModal(byId('connect-modal'));
     scrubLocationHash();
-    startOrResetMode();
+    startOrResetMode('');
   });
 
   byId('fallback-demo-btn').addEventListener('click', function () {
+    manualActionSeq += 1;
+    setExplicitSampleMode(true);
     writeStoredKey('');
     fleetKey = '';
     scrubLocationHash();
-    startOrResetMode();
+    startOrResetMode('');
   });
 
   byId('open-link-modal-btn').addEventListener('click', function () {
-    byId('connect-modal').hidden = false;
-  });
-  byId('advisor-action-btn').addEventListener('click', function () {
-    byId('connect-modal').hidden = false;
+    openModal(byId('connect-modal'));
   });
   byId('retry-key-btn').addEventListener('click', function () {
-    byId('connect-modal').hidden = false;
+    openModal(byId('connect-modal'));
   });
   byId('close-connect-modal').addEventListener('click', function () {
-    byId('connect-modal').hidden = true;
+    closeModal(byId('connect-modal'));
   });
 
   byId('copy-link-cmd-btn').addEventListener('click', function () {
-    copyWithFeedback(byId('link-cli-snippet').textContent, this, 'Copy');
+    copyWithFeedback(getRawCode(byId('link-cli-snippet')), this, 'Copy');
   });
 
   byId('connect-key-form').addEventListener('submit', function (ev) {
     ev.preventDefault();
     var val = (byId('fleet-key-input').value || '').trim();
     if (!val) return;
-    // Allow pasting full dashboard URL or raw key
     var hashIdx = val.indexOf('#key=');
     if (hashIdx !== -1) val = val.slice(hashIdx + 5).trim();
     try {
       val = decodeURIComponent(val).trim();
     } catch (e) {}
     byId('fleet-key-input').value = '';
-    byId('connect-modal').hidden = true;
+    manualActionSeq += 1;
+    setExplicitSampleMode(false);
+    closeModal(byId('connect-modal'));
     scrubLocationHash();
     startOrResetMode(val);
   });
 
-  // Launcher modal listeners
+  byId('open-new-slice-btn').addEventListener('click', function () {
+    openSliceLauncher();
+  });
   byId('close-launcher-modal').addEventListener('click', function () {
-    byId('launcher-modal').hidden = true;
+    closeModal(byId('launcher-modal'));
+  });
+  byId('cancel-launcher-btn').addEventListener('click', function () {
+    closeModal(byId('launcher-modal'));
+  });
+  byId('launcher-target-select').addEventListener('change', function () {
+    syncLauncherSliderBounds();
+    updateLauncherCode();
   });
   byId('launcher-mem-slider').addEventListener('input', updateLauncherCode);
+  byId('launcher-sm-slider').addEventListener('input', updateLauncherCode);
+  byId('launcher-name-input').addEventListener('input', updateLauncherCode);
+  byId('launcher-policy-select').addEventListener('change', function () {
+    syncLauncherSliderBounds();
+    updateLauncherCode();
+  });
+  byId('launcher-cmd-input').addEventListener('input', updateLauncherCode);
+
   byId('copy-launcher-cli').addEventListener('click', function () {
-    copyWithFeedback(byId('launcher-cli-code').textContent, this, 'Copy CLI');
+    copyWithFeedback(getRawCode(byId('launcher-cli-code')), this, 'Copy');
   });
   byId('copy-launcher-k8s').addEventListener('click', function () {
-    copyWithFeedback(byId('launcher-k8s-code').textContent, this, 'Copy YAML');
+    copyWithFeedback(getRawCode(byId('launcher-k8s-code')), this, 'Copy');
   });
 
-  // Close modals on Escape or backdrop click
+  byId('schedule-slice-form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    if (!isOperatorCapable()) {
+      showToast('Read-only view key cannot schedule slices.', 'warn');
+      return;
+    }
+    var targetVal = byId('launcher-target-select').value || '::0';
+    var parts = targetVal.split('::');
+    var nodeId = parts[0] || '';
+    var gpuIdx = Number(parts[1] || 0);
+    var name = (byId('launcher-name-input').value || 'slice-workload').trim();
+    var owner = (byId('launcher-owner-input').value || 'console/default').trim();
+    var memMb = Number(byId('launcher-mem-slider').value || 12288);
+    var smPct = Number(byId('launcher-sm-slider').value || 50);
+    var policy = byId('launcher-policy-select').value || 'hard_cap';
+    var cmd = (byId('launcher-cmd-input').value || 'python3 serve.py').trim();
+
+    if (fleetData && fleetData.is_demo) {
+      var nodes = fleetData.nodes || [];
+      if (!nodeId) {
+        var bestDemo = null;
+        for (var dn = 0; dn < nodes.length; dn++) {
+          if (nodes[dn].schedulable && nodes[dn].schedulable !== 'active') continue;
+          if (nodes[dn].online === false) continue;
+          var dGpus = nodes[dn].gpus || [];
+          for (var dg = 0; dg < dGpus.length; dg++) {
+            var dFree = Number(dGpus[dg].free_mb || 0);
+            if (dFree < memMb) continue;
+            if (!bestDemo || (policy === 'spread' ? dFree > bestDemo.free : dFree < bestDemo.free)) {
+              bestDemo = { node_id: nodes[dn].node_id, gpu_index: Number(dGpus[dg].index || 0), free: dFree };
+            }
+          }
+        }
+        if (bestDemo) {
+          nodeId = bestDemo.node_id;
+          gpuIdx = bestDemo.gpu_index;
+        }
+      }
+      for (var n = 0; n < nodes.length; n++) {
+        if (nodes[n].node_id === nodeId) {
+          var gpus = nodes[n].gpus || [];
+          for (var g = 0; g < gpus.length; g++) {
+            if (Number(gpus[g].index) === gpuIdx) {
+              var newId = 'slc_demo_' + Math.floor(Math.random() * 90000 + 10000);
+              gpus[g].slices.push({
+                slice_id: newId,
+                workload_id: newId,
+                name: name,
+                owner: owner,
+                reserved_mb: memMb,
+                mem_limit_mb: memMb,
+                used_mb: 0,
+                compute_pct: smPct,
+                policy: policy,
+                command: cmd,
+                state: 'scheduled',
+                source: 'console'
+              });
+              expandedGpus[nodeId + '::' + gpuIdx] = true;
+            }
+          }
+        }
+      }
+      fleetData.events.unshift({
+        event_id: fleetData.events.length + 1,
+        kind: 'workload.scheduled',
+        severity: 'info',
+        actor: 'sample',
+        subject: name,
+        detail: 'Scheduled ' + fmtGib(memMb) + ' VRAM · ' + smPct + '% SM (' + policy + ') on ' + (nodeId || 'pool') + ' GPU ' + gpuIdx,
+        created_at: Math.floor(Date.now() / 1000)
+      });
+      recomputeDemoSummary(fleetData);
+      closeModal(byId('launcher-modal'));
+      renderFleet();
+      showToast('Scheduled "' + name + '" (' + fmtGib(memMb) + ' · ' + smPct + '% SM) in sample preview.', 'ok');
+      return;
+    }
+
+    apiFetch('/api/v1/fleet/workloads', 'POST', {
+      name: name,
+      owner: owner,
+      node_id: nodeId,
+      gpu_index: gpuIdx,
+      mem_limit_mb: memMb,
+      compute_pct: smPct,
+      policy: policy,
+      command: cmd
+    }).then(function (r) {
+      return r.json();
+    }).then(function (body) {
+      if (!body || !body.ok) {
+        showToast((body && body.error) || 'Unable to schedule slice', 'error');
+        return;
+      }
+      var placedNode = (body.workload && body.workload.node_id) || nodeId;
+      var placedGpu = (body.workload && body.workload.gpu_index !== undefined) ? body.workload.gpu_index : gpuIdx;
+      if (placedNode) expandedGpus[placedNode + '::' + placedGpu] = true;
+      closeModal(byId('launcher-modal'));
+      showToast('Scheduled "' + name + '" (' + fmtGib(memMb) + ' · ' + smPct + '% SM).', 'ok');
+      fetchLiveFleet();
+    }).catch(function () {
+      showToast('Network error scheduling slice', 'error');
+    });
+  });
+
+  byId('open-cmdk-btn').addEventListener('click', function () {
+    byId('cmdk-input').value = '';
+    renderCmdkList();
+    openModal(byId('cmdk-modal'));
+    if (typeof byId('cmdk-input').focus === 'function') byId('cmdk-input').focus();
+  });
+
+  byId('cmdk-input').addEventListener('input', renderCmdkList);
+
   document.addEventListener('keydown', function (ev) {
+    if ((ev.metaKey || ev.ctrlKey) && String(ev.key || '').toLowerCase() === 'k') {
+      ev.preventDefault();
+      byId('cmdk-input').value = '';
+      renderCmdkList();
+      openModal(byId('cmdk-modal'));
+      if (typeof byId('cmdk-input').focus === 'function') byId('cmdk-input').focus();
+      return;
+    }
     if (ev.key === 'Escape') {
-      byId('connect-modal').hidden = true;
-      byId('launcher-modal').hidden = true;
+      closeModal(byId('connect-modal'));
+      closeModal(byId('launcher-modal'));
+      closeModal(byId('cmdk-modal'));
     }
   });
-  byId('connect-modal').addEventListener('click', function (ev) {
-    if (ev.target === this) this.hidden = true;
-  });
-  byId('launcher-modal').addEventListener('click', function (ev) {
-    if (ev.target === this) this.hidden = true;
+
+  wireDialogBackdropDismiss(byId('connect-modal'));
+  wireDialogBackdropDismiss(byId('launcher-modal'));
+  wireDialogBackdropDismiss(byId('cmdk-modal'));
+
+  window.addEventListener('hashchange', function () {
+    startOrResetMode();
   });
 
   tickTimer = setInterval(updateFreshnessLabel, 1000);
@@ -1695,180 +5239,442 @@ export function renderTelemetryDocsHTML(publicStats = {}, nonce = "") {
   return `<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
-<meta name="description" content="open-vgpu Anonymous Telemetry & Zero-PII Privacy Specification — No IP storage, CI isolation, and 1-variable opt-out.">
-<title>Telemetry &amp; Zero-PII Privacy · open-vgpu | Nodus Compute</title>
-<style>
+  <link rel="icon" href="/marks/nodus.svg">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#fbfafa">
+  <meta name="description" content="open-vgpu Anonymous Telemetry & Zero-PII Privacy Specification — Zero client IP storage, CI isolation, and 1-variable opt-out.">
+  <title>Telemetry &amp; Zero-PII Privacy · open-vgpu | Nodus Compute</title>
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/instrument-sans.woff2">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/inter.woff2">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/jetbrains-mono.woff2">
+  <link rel="preload" as="image" type="image/svg+xml" href="/marks/nodus.svg">
+  <style>
+@font-face {
+  font-family: Instrument;
+  src: url("/fonts/instrument-sans.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter Variable";
+  src: url("/fonts/inter.woff2") format("woff2-variations"),
+       url("/fonts/inter.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  src: url("/fonts/jetbrains-mono.woff2") format("woff2-variations"),
+       url("/fonts/jetbrains-mono.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+}
 :root {
-  color-scheme: dark;
-  --bg: #07090e;
-  --bg-elev: #0d1118;
-  --bg-well: #111722;
-  --line: #1b2230;
-  --line-bright: #2a354a;
-  --ink: #eef2f8;
-  --ink-dim: #cbd5e1;
-  --muted: #8492a6;
-  --cyan: #38bdf8;
-  --emerald: #10b981;
-  --rose: #ef4444;
-  --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-  --mono: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light;
+  --ink: #211c29;
+  --purple: #654a7d;
+  --active: var(--purple);
+  --lav: #b9a0cf;
+  --tint: #e8dbf0;
+  --pick: #eae4f6;
+  --white: #fbfafa;
+  --wash: #fcfbfd;
+  --surface: #ffffff;
+  --band: #efedf3;
+  --line: #dfdae2;
+  --line-strong: #d4cbd9;
+  --quiet: #625b69;
+  --face: Instrument, "Inter Variable", Arial, sans-serif;
+  --mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 * { box-sizing: border-box; }
+::selection { background: var(--tint); color: var(--ink); }
+html { scroll-behavior: smooth; background: var(--white); color: var(--ink); }
 body {
   margin: 0;
-  background: var(--bg);
+  font: 15.5px/1.52 var(--face);
+  background: var(--white);
   color: var(--ink);
-  font: 14px/1.6 var(--sans);
   -webkit-font-smoothing: antialiased;
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
 }
+main { flex: 1; padding-bottom: 72px; }
+p, h1, h2, h3 { margin: 0; }
+h1, h2, h3 {
+  font-family: Instrument, Arial, sans-serif;
+  font-weight: 540;
+  letter-spacing: -0.045em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+em { font-style: normal; color: var(--purple); }
+p, li { text-wrap: pretty; }
+:focus-visible { outline: 2px solid #8462c0; outline-offset: 3px; }
 a { color: inherit; text-decoration: none; }
-code, pre { font-family: var(--mono); }
-.container { max-width: 1080px; margin: 0 auto; padding: 0 22px 56px; }
-.topbar {
-  border-bottom: 1px solid var(--line);
-  background: rgba(7, 9, 14, 0.9);
+button { font: inherit; color: inherit; cursor: pointer; border-radius: 0; }
+code, pre { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+p code, li code {
+  font-size: 0.86em;
+  background: #f5f2f8;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: 1px 6px;
+  color: var(--ink);
 }
-.topbar-inner {
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: 0 22px;
-  min-height: 62px;
+.frame {
+  max-width: 1180px;
+  width: 100%;
+  margin-inline: auto;
+  padding-inline: 32px;
+}
+.skip {
+  position: fixed;
+  z-index: 30;
+  left: 16px;
+  top: -60px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: 8px 14px;
+  font-size: 13px;
+}
+.skip:focus { top: 10px; }
+
+/* Canonical 72px Sticky Nodus Masthead */
+header.mast-header {
+  background: var(--white);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  border-bottom: 1px solid var(--line);
+}
+.mast {
+  min-height: 72px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 24px;
+  position: relative;
 }
 .brand {
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  font-weight: 700;
-  font-size: 15.5px;
+  font: 620 20px/1 Instrument, Arial, sans-serif;
+  letter-spacing: -0.055em;
+  color: var(--ink);
+  white-space: nowrap;
 }
-.brand-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  background: #101622;
-  border: 1px solid var(--line-bright);
+.nodus {
+  width: 31px;
+  height: 18px;
+  display: inline-block;
+  background: currentColor;
+  -webkit-mask: url("/marks/nodus.svg") center / 100% auto no-repeat;
+  mask: url("/marks/nodus.svg") center / 100% auto no-repeat;
+}
+.brand-sub { color: var(--purple); font-weight: 450; }
+.nav-group { display: flex; align-items: center; gap: 28px; }
+.mast nav {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--quiet);
+}
+.mast nav a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+.mast nav a[aria-current="page"] { color: var(--ink); font-weight: 600; }
+.action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 0;
+  background: var(--ink);
+  color: #ffffff;
+  font-weight: 560;
+  font-size: 14px;
+  border: 1px solid var(--ink);
+  transition: background 120ms ease-out, border-color 120ms ease-out;
 }
-.nav-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
-.nav-row a:hover { color: var(--ink); }
-.hero { padding: 40px 0 24px; }
-.hero h1 { margin: 0 0 10px; font-size: clamp(26px, 4vw, 38px); letter-spacing: -1px; }
-.hero p { margin: 0; color: var(--muted); max-width: 740px; font-size: 15px; }
+.action:hover { background: var(--purple); border-color: var(--purple); }
+.menu { display: none; }
+
+/* Architectural Wash Hero Band */
+.hero-band {
+  background: var(--wash);
+  border-bottom: 1px solid var(--line);
+  padding: 28px 0 36px;
+}
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 500 12px/1.4 var(--mono);
+  color: var(--quiet);
+  margin-bottom: 16px;
+}
+.breadcrumb a:hover { text-decoration: underline; color: var(--ink); }
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 0;
+  background: var(--tint);
+  border: 1px solid var(--line-strong);
+  font: 580 11px/1.4 var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink);
+  margin-bottom: 14px;
+}
+.hero-band h1 {
+  font-size: clamp(34px, 3.8vw, 48px);
+  line-height: 1.04;
+  letter-spacing: -0.055em;
+  margin-bottom: 12px;
+}
+.hero-band p {
+  color: var(--quiet);
+  max-width: 60ch;
+  font-size: 16.5px;
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin: 24px 0 30px;
+  gap: 16px;
+  margin: 28px 0 22px;
 }
 .stat-box {
-  background: var(--bg-elev);
+  padding: 20px 22px;
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 15px 16px;
+  border-radius: 0;
 }
-.stat-num { font: 700 24px/1.2 var(--mono); color: var(--cyan); }
-.stat-lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.stat-num {
+  font: 580 28px/1.1 Instrument, Arial, sans-serif;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.stat-lbl {
+  font-size: 13px;
+  color: var(--quiet);
+  margin-top: 6px;
+}
+
 .two-col {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 18px;
-  margin-bottom: 22px;
+  gap: 16px;
+  margin-bottom: 16px;
 }
 .card {
-  background: var(--bg-elev);
-  border: 1px solid var(--line-bright);
-  border-radius: 14px;
-  padding: 20px;
-}
-.card h2 { margin: 0 0 10px; font-size: 17px; letter-spacing: -0.3px; }
-.card ul { margin: 8px 0 0; padding-left: 18px; color: var(--ink-dim); font-size: 13.5px; }
-.card li { margin-bottom: 7px; }
-pre.schema {
-  background: #080b11;
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 14px;
-  font: 12px/1.55 var(--mono);
-  overflow-x: auto;
-  margin: 10px 0 0;
-  color: #d8e2f0;
+  border-radius: 0;
+  padding: 22px 24px;
 }
-@media (max-width: 820px) {
+.card h2 {
+  font-size: 21px;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  margin-bottom: 8px;
+}
+.card ul {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--quiet);
+  font-size: 14.5px;
+}
+.card li { margin-bottom: 7px; }
+.card li strong { color: var(--ink); font-weight: 580; }
+
+details.schema-drawer {
+  margin-top: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: var(--wash);
+}
+details.schema-drawer summary {
+  padding: 11px 14px;
+  font: 550 12.5px/1.2 var(--mono);
+  color: var(--ink);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+details.schema-drawer summary::-webkit-details-marker { display: none; }
+details.schema-drawer summary::after {
+  content: "+";
+  color: var(--purple);
+  font-size: 15px;
+}
+details.schema-drawer[open] summary { background: var(--pick); box-shadow: inset 3px 0 var(--purple); }
+details.schema-drawer[open] summary::after { content: "−"; }
+pre.schema {
+  background: #f5f2f8;
+  border: 1px solid var(--line-strong);
+  border-radius: 0;
+  padding: 14px;
+  font: 12.5px/1.55 var(--mono);
+  overflow-x: auto;
+  margin: 12px 0 0;
+  color: var(--ink);
+}
+details.schema-drawer pre.schema {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+/* Canonical #25202e Nodus Interior Footer */
+footer.site-footer {
+  background: #25202e;
+  color: #ffffff;
+  border-top: 1px solid #352e42;
+}
+.foot {
+  padding-block: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.foot-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: 560 15px/1.3 Instrument, Arial, sans-serif;
+  color: #ffffff;
+}
+.foot-brand .nodus { width: 25px; height: 15px; background: #d6bfe7; }
+.foot-meta { color: #d6bfe7; font-weight: 450; }
+.foot nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 22px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #d6bfe7;
+}
+.foot nav a:hover { color: #ffffff; text-decoration: underline; text-underline-offset: 4px; }
+
+@media (max-width: 860px) {
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .two-col { grid-template-columns: 1fr; }
 }
-</style>
+@media (max-width: 720px) {
+  .frame { padding-inline: 20px; }
+  .mast { min-height: 62px; }
+  .menu {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 0;
+    border: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .menu i { height: 8px; width: 16px; border-block: 1.5px solid var(--ink); }
+  .mast nav {
+    display: none;
+    position: absolute;
+    top: 100%;
+    inset-inline: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    background: var(--white);
+    border-bottom: 1px solid var(--line);
+    padding: 8px 20px 14px;
+  }
+  .mast nav.open { display: flex; }
+  .mast nav a { padding: 9px 0; width: 100%; }
+}
+  </style>
 </head>
 <body>
-<header class="topbar">
-  <div class="topbar-inner">
-    <a href="/" class="brand">
-      <span class="brand-mark" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 100 100" fill="none">
-          <path d="M14 50H86" stroke="#eef2f8" stroke-width="8" stroke-linecap="round"/>
-          <circle cx="50" cy="50" r="15" fill="#0d1118" stroke="#38bdf8" stroke-width="8"/>
-        </svg>
-      </span>
-      <span>open-vgpu</span>
-      <span style="color:var(--muted);font-weight:500">/ telemetry</span>
+<a class="skip" href="#main">Skip to content</a>
+<header class="mast-header">
+  <div class="frame mast">
+    <a href="/" class="brand" aria-label="Nodus Compute open-vgpu home">
+      <i class="nodus" aria-hidden="true"></i>Nodus <span class="brand-sub">/</span> open-vgpu
     </a>
-    <nav class="nav-row">
-      <a href="/">Portal &amp; Slicer</a>
-      <a href="/fleet" style="color:var(--cyan)">Live Fleet Console (/fleet)</a>
-      <a href="/api/v1/telemetry/public">Public JSON API</a>
-      <a href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">GitHub ↗</a>
-    </nav>
+    <div class="nav-group">
+      <nav id="navigation" aria-label="Main">
+        <a href="/guides">Migration Guides</a>
+        <a href="https://github.com/nodus-compute/open-vgpu/blob/main/docs/cli.md" target="_blank" rel="noreferrer">CLI</a>
+        <a href="/#comparison">Comparison</a>
+        <a aria-current="page" href="/telemetry">Privacy</a>
+        <a href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">GitHub</a>
+      </nav>
+      <a class="action" href="/fleet">Fleet Console</a>
+      <button class="menu" id="mobile-menu-btn" aria-expanded="false" aria-controls="navigation" aria-label="Open navigation" type="button"><i></i></button>
+    </div>
   </div>
 </header>
 
-<main class="container">
-  <section class="hero">
-    <h1>Transparent, Zero-IP Community Telemetry</h1>
-    <p>
-      <code>open-vgpu</code> is Apache-2.0 open-source infrastructure built to run 100% offline in air-gapped clusters. When internet egress is available, minimal anonymous hardware counts help prioritize NVIDIA silicon &amp; Kubernetes driver qualification — with zero client IP storage and 1-variable opt-out.
-    </p>
-  </section>
+<section class="hero-band">
+  <div class="frame">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="/">open-vgpu</a>
+      <span aria-hidden="true">/</span>
+      <span style="color:var(--ink)">Privacy</span>
+    </nav>
+    <div class="eyebrow">Privacy</div>
+    <h1><em>Zero-IP</em> telemetry</h1>
+    <p>Air-gapped by default. Zero client IPs stored. One-variable opt-out.</p>
+  </div>
+</section>
 
+<main id="main" class="frame">
   <section class="stats-grid" aria-label="Public non-CI community aggregates">
     <div class="stat-box">
       <div class="stat-num" id="t-installs">${escapeHtml(String(stats.human_installs_total))}</div>
-      <div class="stat-lbl">Human Clusters / Installs (CI excluded)</div>
+      <div class="stat-lbl">Clusters</div>
     </div>
     <div class="stat-box">
       <div class="stat-num" id="t-gpus">${escapeHtml(String(stats.physical_gpus_7d))}</div>
-      <div class="stat-lbl">Active Physical GPUs (7d)</div>
+      <div class="stat-lbl">GPUs (7d)</div>
     </div>
     <div class="stat-box">
       <div class="stat-num" id="t-slices">${escapeHtml(String(stats.active_slices_7d))}</div>
-      <div class="stat-lbl">Active Fractional Slices (7d)</div>
+      <div class="stat-lbl">Slices (7d)</div>
     </div>
     <div class="stat-box">
       <div class="stat-num" id="t-downloads">${escapeHtml(String(stats.install_sh_downloads))}</div>
-      <div class="stat-lbl">Hosted install.sh Downloads · ${escapeHtml(String(stats.fleets_registered))} Fleets</div>
+      <div class="stat-lbl">Installs · ${escapeHtml(String(stats.fleets_registered))} Fleets</div>
     </div>
   </section>
 
   <div class="two-col">
     <section class="card">
-      <h2 style="color:var(--emerald)">What is collected (open_vgpu.telemetry.v1)</h2>
-      <p style="margin:0;color:var(--muted);font-size:13px">Non-blocking background ping containing strictly hardware &amp; version shape:</p>
-      <pre class="schema">{
+      <h2>Collected</h2>
+      <p style="color:var(--quiet);font-size:14px">Anonymous GPU count, model, and CLI version.</p>
+      <details class="schema-drawer">
+        <summary>Schema (open_vgpu.telemetry.v1)</summary>
+        <pre class="schema">{
   "schema": "open_vgpu.telemetry.v1",
   "install_id": "a1b2c3d4e5f60718",
   "version": "0.4.0",
   "surface": "cli | k8s_plugin | daemon | ui | fleet_link",
-  "command": "slice.run",
+  "command": "run",
   "os": "linux",
   "arch": "x86_64",
   "gpu_count": 4,
@@ -1878,37 +5684,57 @@ pre.schema {
   "tier": "oss | fabric_shared",
   "ci": false
 }</pre>
+      </details>
     </section>
 
     <section class="card">
-      <h2 style="color:#fca5a5">What is NEVER collected or stored</h2>
+      <h2>Never collected</h2>
       <ul>
-        <li><strong>Zero Client IP Addresses:</strong> Raw client IPs (<code>CF-Connecting-IP</code> / <code>X-Forwarded-For</code>) are discarded at the Worker edge and never written to SQLite.</li>
-        <li><strong>Zero Hostnames or Paths:</strong> Telemetry pings never transmit hostnames, usernames, container names, CLI arguments, or file paths.</li>
-        <li><strong>Zero Workload or Model Data:</strong> Model weights, prompts, environment variables, and tokens never leave your machine.</li>
-        <li><strong>Strict CI Isolation:</strong> Automated CI runs (<code>ci: true</code>) are segregated at ingestion so public community GPU metrics reflect real human clusters.</li>
-        <li><strong>Fail-Silent Offline Operation:</strong> Air-gapped nodes never block, retry, or degrade workload startup if edge telemetry is unreachable.</li>
+        <li><strong>Zero Client IP Addresses:</strong> Discarded at the edge.</li>
+        <li><strong>Zero Hostnames:</strong> No hostnames, users, or paths.</li>
+        <li><strong>Zero Workload Data:</strong> Weights and prompts stay local.</li>
+        <li><strong>CI Excluded:</strong> Automated runs never count.</li>
+        <li><strong>Offline Safe:</strong> Never blocks startup.</li>
       </ul>
     </section>
   </div>
 
   <section class="card">
-    <h2>Instant 1-Line Opt-Out</h2>
-    <p style="margin:0;color:var(--muted);font-size:13.5px">Disable anonymous telemetry permanently on any CLI host, container, or Kubernetes Helm release:</p>
-    <pre class="schema"># CLI / Daemon / Container environment (honors standard DO_NOT_TRACK=1):
-export OPEN_VGPU_NO_TELEMETRY=1
-# or:
-export DO_NOT_TRACK=1
-
-# Kubernetes Helm deployment:
-helm upgrade --install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \\
-  --namespace kube-system \\
-  --set telemetry.enabled=false</pre>
+    <h2>Opt-out</h2>
+    <pre class="schema">export OPEN_VGPU_NO_TELEMETRY=1
+export DO_NOT_TRACK=1</pre>
   </section>
 </main>
+
+<footer class="site-footer">
+  <div class="frame foot">
+    <span class="foot-brand">
+      <i class="nodus" aria-hidden="true"></i>
+      <span>Nodus Compute <span class="foot-meta">· open-vgpu · Apache-2.0</span></span>
+    </span>
+    <nav aria-label="Footer">
+      <a href="/">Home</a>
+      <a href="/guides">Migration Guides</a>
+      <a href="/fleet">Fleet Console</a>
+      <a href="/telemetry">Privacy</a>
+      <a href="/api/v1/telemetry/public">Public JSON API</a>
+      <a href="/llms.txt">llms.txt</a>
+      <a href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">GitHub</a>
+    </nav>
+  </div>
+</footer>
+
 <script${nonceAttr}>
 (function () {
   function byId(id) { return document.getElementById(id); }
+  var menuBtn = byId('mobile-menu-btn');
+  var nav = byId('navigation');
+  if (menuBtn && nav) {
+    menuBtn.addEventListener('click', function () {
+      var open = nav.classList.toggle('open');
+      menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  }
   fetch('/api/v1/telemetry/public').then(function (r) {
     return r.ok ? r.json() : null;
   }).then(function (d) {

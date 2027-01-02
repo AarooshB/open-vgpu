@@ -57,6 +57,7 @@ DRIVER = r"""
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 typedef unsigned long long P;
 #define MIB (1ULL << 20)
@@ -159,14 +160,13 @@ static int check_unreaped(void) {
     return result;
 }
 
-/* The worker is dead and a live process now has its slot. Either an unrelated process was given its PID, or
- * one with a shim that does not write the tag took the slot over. Only the second still holds the memory. */
-static int check_new_owner(int same_pid) {
+/* Reuse a dead worker's slot with an unrelated process or a legacy shim that has the ledger open. */
+static int check_new_owner(int same_pid, int opens_ledger) {
     void *nvml = dlopen("libnvidia-ml.so.1", RTLD_NOW);
     pid_t worker_pid = holder();
     if (!nvml || worker_pid < 0) return 2;
-    struct { int pid; unsigned tag; P used[16]; } *slot;   /* the ledger's slots follow a 16-byte header */
-    int fd = open(getenv("VGPU_SHARED"), O_RDWR);
+    struct { int pid; int denials; P used[16]; } *slot;   /* the ledger's slots follow a 16-byte header */
+    int fd = open(getenv("VGPU_SHARED"), O_RDWR | O_CLOEXEC);
     char *base = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (base == MAP_FAILED) return 2;
     slot = (void *)(base + 16);
@@ -174,17 +174,55 @@ static int check_new_owner(int same_pid) {
     kill(worker_pid, SIGKILL);
     waitpid(worker_pid, NULL, 0);
     usleep(50000);                               /* start times count in 10 ms ticks */
+    int exec_ready[2];
+    if (pipe2(exec_ready, O_CLOEXEC) != 0) return 2;
     pid_t other = fork();
-    if (!other) for (;;) pause();
+    if (!other) {
+        close(exec_ready[0]);
+        unsetenv("VGPU_SHARED");
+        if (opens_ledger && fcntl(fd, F_SETFD, 0) != 0) _exit(2);
+        execl("/bin/sleep", "sleep", "60", (char *)NULL);
+        _exit(2);
+    }
+    close(exec_ready[1]);
+    char byte;
+    if (other < 0 || read(exec_ready[0], &byte, 1) != 0) return 2;
+    close(exec_ready[0]);
     slot->pid = other;
-    if (same_pid) slot->tag = (slot->tag & ~(0x3ffu << 20)) | (other & 0x3ff) << 20;
-    int result = check_report(nvml, same_pid ? 0 : 768 * MIB);
-    if (fits(1024 * MIB) != same_pid) {
-        fprintf(stderr, "a full-cap allocation was %s\n", same_pid ? "refused" : "allowed");
+    int result = 2;
+    if (same_pid) {
+        struct { int pid; unsigned start, flags; } owners[128];
+        const char *attr = "user.openvgpu.owners.v1";
+        if (fgetxattr(fd, attr, owners, sizeof owners) != sizeof owners || owners[0].pid != worker_pid) goto out;
+        owners[0].pid = other;
+        if (fsetxattr(fd, attr, owners, sizeof owners, 0) != 0) goto out;
+    }
+    int reclaimed = same_pid && !opens_ledger;
+    result = check_report(nvml, reclaimed ? 0 : 768 * MIB);
+    if (fits(1024 * MIB) != reclaimed) {
+        fprintf(stderr, "a full-cap allocation was %s\n", reclaimed ? "refused" : "allowed");
         result = 1;
     }
+out:
     kill(other, SIGKILL);
     waitpid(other, NULL, 0);
+    munmap(base, 4096);
+    close(fd);
+    return result;
+}
+
+/* Missing or malformed optional owner metadata must not discard another live process's charge. */
+static int check_missing_owner_table(void) {
+    pid_t worker = holder();
+    if (worker < 0) return 2;
+    int fd = open(getenv("VGPU_SHARED"), O_RDWR);
+    int result = 2;
+    if (fd >= 0 && fsetxattr(fd, "user.openvgpu.owners.v1", "x", 1, 0) == 0)
+        result = fits(512 * MIB) || !fits(256 * MIB);
+    kill(worker, SIGKILL);
+    waitpid(worker, NULL, 0);
+    if (result != 2 && !fits(768 * MIB)) result = 1;
+    if (fd >= 0) close(fd);
     return result;
 }
 
@@ -252,8 +290,10 @@ int main(int argc, char **argv) {
     P p, h;
     if (!strcmp(argv[1], "sigkill")) return check_after_sigkill();
     if (!strcmp(argv[1], "unreaped")) return check_unreaped();
-    if (!strcmp(argv[1], "pid-reuse")) return check_new_owner(1);
-    if (!strcmp(argv[1], "old-shim")) return check_new_owner(0);
+    if (!strcmp(argv[1], "pid-reuse")) return check_new_owner(1, 0);
+    if (!strcmp(argv[1], "old-shim")) return check_new_owner(0, 0);
+    if (!strcmp(argv[1], "old-shim-reused-pid")) return check_new_owner(1, 1);
+    if (!strcmp(argv[1], "missing-owner-table")) return check_missing_owner_table();
     if (!strcmp(argv[1], "other-namespace")) return check_other_pid_namespace();
     if (!strcmp(argv[1], "live-owner")) return check_live_owner();
     if (!strcmp(argv[1], "reset")) {             /* the reset frees cuMemAlloc memory, not VMM handles */
@@ -358,7 +398,7 @@ class TestShimAccounting(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_shared_cap_drops_only_owners_that_are_gone(self) -> None:
-        for case in ("unreaped", "pid-reuse", "old-shim", "live-owner", "other-namespace"):
+        for case in ("unreaped", "pid-reuse", "old-shim", "old-shim-reused-pid", "missing-owner-table", "live-owner", "other-namespace"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as td:
                 result = self.run_case(case, VGPU_SHARED=str(Path(td) / "cap"))
                 self.assertEqual(result.returncode, 0, result.stderr)
