@@ -12,6 +12,8 @@ helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu -n kube-syst
 3. The kube-scheduler picks a node with enough free units. The kubelet picks units on one GPU, packing the fullest GPU that fits, and `Allocate` returns that GPU with the cap.
 4. When the pod ends, its units are free again. This survives plugin restarts, because the kubelet keeps the record.
 
+With Run:ai compatibility enabled, the webhook also accepts fixed-size Run:ai memory annotations. For percentage-only fractions, specify a size in MiB.
+
 Without the webhook, pods can ask for `open-vgpu.ai/gpumem-units` directly.
 
 ## Differences from slices
@@ -21,7 +23,7 @@ Without the webhook, pods can ask for `open-vgpu.ai/gpumem-units` directly.
 - The shim is mounted by the kubelet, not through a `hostPath` volume in the pod.
 - Refused with a message: `gpumem-percentage`, requests with no size, more than one GPU per container, GPU type and UUID annotations.
 - `gpucores` is accepted with a warning and is not reserved. `spread` is ignored with a warning.
-- No CDI spec is written, and `/ui` does not list these pods.
+- No CDI spec is written, and `/ui` does not list these pods. The embedded scheduler's team quotas, chargeback, and fleet auto-slicing policies apply to its own reservations. The plugin suppresses idle scale-down and consolidation recommendations because the kubelet owns memory-unit accounting. To limit memory units per namespace, set a Kubernetes ResourceQuota for `requests.open-vgpu.ai/gpumem-units`.
 
 ## Fragmentation
 

@@ -172,6 +172,46 @@ func TestMemoryUnitWebhookContainersAndAnnotations(t *testing.T) {
 	}
 }
 
+func TestMemoryUnitWebhookRunAI(t *testing.T) {
+	srv := unitServer(t, 256, 24576)
+	pod := jsonPod(t, `{"metadata":{"annotations":{"run.ai/gpu-memory":"3072"}},"spec":{"containers":[
+		{"name":"sidecar","resources":{}},
+		{"name":"worker","resources":{"limits":{"nvidia.com/gpu":"1"},"requests":{"nvidia.com/gpu":"1"}}}
+	]}}`)
+	resp := admit(t, srv, "r", false, pod)
+	if !resp.Allowed {
+		t.Fatalf("Run:ai pod refused: %+v", resp.Status)
+	}
+	applyPatch(t, pod, resp.Patch)
+	if limits, requests := limitsOf(t, pod, "containers", 0); len(limits) != 0 || len(requests) != 0 {
+		t.Errorf("sidecar assigned GPU resources: limits %v, requests %v", limits, requests)
+	}
+	limits, requests := limitsOf(t, pod, "containers", 1)
+	for _, resources := range []map[string]any{limits, requests} {
+		if len(resources) != 1 || resources[MemoryUnitResourceName] != "12" {
+			t.Errorf("expected only 12 memory units on worker, got %v", resources)
+		}
+	}
+
+	pod = jsonPod(t, `{"metadata":{"annotations":{"run.ai/gpu-fraction":"0.5"}},"spec":{"containers":[
+		{"name":"worker","resources":{"limits":{"nvidia.com/gpu":"1"}}}
+	]}}`)
+	resp = admit(t, srv, "r", false, pod)
+	if resp.Allowed || resp.Status == nil || !strings.Contains(resp.Status.Message, "needs a size in MiB") {
+		t.Fatalf("node-dependent Run:ai fraction: allowed=%v status=%+v", resp.Allowed, resp.Status)
+	}
+
+	policy := srv.Scheduler().QuotaPolicySnapshot()
+	policy.RunAICompat = false
+	if err := srv.Scheduler().SetQuotaPolicy(policy); err != nil {
+		t.Fatal(err)
+	}
+	resp = admit(t, srv, "r", false, pod)
+	if !resp.Allowed || len(resp.Patch) != 0 {
+		t.Fatalf("Run:ai compatibility disabled: allowed=%v patch=%s status=%+v", resp.Allowed, resp.Patch, resp.Status)
+	}
+}
+
 func TestMemoryUnitWebhookRefusesWhatItCannotHonour(t *testing.T) {
 	srv := unitServer(t, 256, 24576)
 	for want, limits := range map[string]map[string]string{
@@ -210,12 +250,28 @@ func TestMemoryUnitWebhookKeepsNoState(t *testing.T) {
 	}
 }
 
-func TestMemoryUnitMetricsStaySmall(t *testing.T) {
-	srv := unitServer(t, 64, 81920)
-	rec := httptest.NewRecorder()
-	srv.MetricsHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	if n := strings.Count(rec.Body.String(), "\n"); n > 20 {
-		t.Fatalf("%d metric lines for one GPU", n)
+func TestMemoryUnitMetricsDoNotGrowWithUnitCount(t *testing.T) {
+	for _, unitMB := range []uint64{64, 16384} {
+		srv := unitServer(t, unitMB, 81920)
+		rec := httptest.NewRecorder()
+		srv.MetricsHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		if strings.Contains(rec.Body.String(), "open_vgpu_slice_mem_limit_bytes{") {
+			t.Errorf("%d MiB units emitted a metric series per device", unitMB)
+		}
+	}
+}
+
+func TestMemoryUnitsDoNotAdvertiseIdleScaleDown(t *testing.T) {
+	srv := unitServer(t, 256, 24576)
+	srv.sched.lastActiveAt = time.Now().Add(-24 * time.Hour)
+	if !srv.sched.AutoscaleReport().ScaleToZeroReady {
+		t.Fatal("expected the empty embedded scheduler to suggest scale-down")
+	}
+	report := srv.autoscaleReportSafe()
+	if report.Enabled || report.ScaleToZeroReady || report.ConsolidationCandidate ||
+		report.RecommendedNodeAnnotations["karpenter.sh/do-not-disrupt"] != "true" ||
+		report.RecommendedNodeAnnotations["cluster-autoscaler.kubernetes.io/scale-down-disabled"] != "true" {
+		t.Fatalf("memory-unit node must not advertise scale-down based on the embedded scheduler: %+v", report)
 	}
 }
 
