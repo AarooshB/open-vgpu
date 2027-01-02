@@ -397,6 +397,25 @@ class TestShimAccounting(unittest.TestCase):
             result = self.run_case("sigkill", VGPU_SHARED=str(Path(td) / "cap"), VGPU_RESERVE="64m")
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_shared_cap_with_xattr_reads_denied(self) -> None:
+        # Some container profiles allow the ledger and its locks but deny xattrs.
+        with tempfile.TemporaryDirectory() as td:
+            denied = Path(td) / "deny.so"
+            subprocess.run(
+                ["gcc", "-shared", "-fPIC", "-x", "c", "-", "-o", str(denied)],
+                input=(
+                    "#include <errno.h>\n#include <sys/xattr.h>\n"
+                    "ssize_t fgetxattr(int fd, const char *n, void *v, size_t sz) { errno = EPERM; return -1; }\n"
+                ),
+                text=True,
+                check=True,
+            )
+            result = self.run_case(
+                "sigkill", VGPU_SHARED=str(Path(td) / "cap"), VGPU_RESERVE="64m",
+                LD_PRELOAD=f"{denied}:{self.env['LD_PRELOAD']}",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_shared_cap_drops_only_owners_that_are_gone(self) -> None:
         for case in ("unreaped", "pid-reuse", "old-shim", "old-shim-reused-pid", "missing-owner-table", "live-owner", "other-namespace"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as td:

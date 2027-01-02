@@ -923,18 +923,21 @@ static void record_shared_oom_locked(int me) {
     }
 }
 
-/* Called under the ledger flock. Without a freshly written record, a readable stale
- * record for this exact PID must never be associated with the new owner. */
+/* Called under the ledger flock. If metadata for the same PID may be stale,
+ * require a kernel lock to protect the new owner. */
 static int claim_slot(int slot, int pid, struct showner owner, struct showners *owners) {
     struct shslot *s = &shr->s[slot];
-    struct showner previous = owners->s[slot];
     int held = slot_lock(slot, F_WRLCK);
-    owners->s[slot] = owner;
-    if (!write_owners(owners)) {
-        owners->s[slot] = previous;
-        if (previous.pid == pid) {
-            if (held) slot_lock(slot, F_UNLCK);
-            return 0;
+    if (!owners) {
+        /* The inode is usable even if container policy denies xattr reads.
+         * Require a kernel lock and leave inaccessible metadata untouched. */
+        if (!held) return 0;
+    } else {
+        struct showner previous = owners->s[slot];
+        owners->s[slot] = owner;
+        if (!write_owners(owners)) {
+            owners->s[slot] = previous;
+            if (previous.pid == pid && !held) return 0;
         }
     }
     __atomic_store_n(&s->pid, 0, __ATOMIC_RELEASE);
@@ -949,16 +952,16 @@ static int my_slot(void) {
     int me = getpid();
     int cur_slot = LOAD(shr_me);
     if (cur_slot >= 0 && LOAD(shr->s[cur_slot].pid) == me) return cur_slot;
-    struct showners owners;
-    if (read_owners(&owners) < 0) return -1;
+    struct showners owners = {0};
+    struct showners *table = read_owners(&owners) < 0 ? NULL : &owners;
     struct showner owner = proc_owner(me);
     for (int i = 0; i < NSLOT; i++)
-        if (LOAD(shr->s[i].pid) == me && !slot_held_by_other(i) && claim_slot(i, me, owner, &owners)) return i;
+        if (LOAD(shr->s[i].pid) == me && !slot_held_by_other(i) && claim_slot(i, me, owner, table)) return i;
     for (int i = 0; i < NSLOT; i++)
-        if (!alive(LOAD(shr->s[i].pid)) && !slot_held_by_other(i) && claim_slot(i, me, owner, &owners)) return i;
+        if (!alive(LOAD(shr->s[i].pid)) && !slot_held_by_other(i) && claim_slot(i, me, owner, table)) return i;
     for (int i = 0; i < NSLOT; i++)
         if (owner_gone(LOAD(shr->s[i].pid), &owners.s[i]) && !slot_held_by_other(i) &&
-            claim_slot(i, me, owner, &owners)) return i;
+            claim_slot(i, me, owner, table)) return i;
     __atomic_store_n(&shr_me, -1, __ATOMIC_RELEASE);
     return -1;
 }
